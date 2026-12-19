@@ -75,6 +75,26 @@ async function tidyProject(path, fromOpenDialog) {
 }
 
 // ---------- 設定 ----------
+/* 処理中の PC への負荷（設定 load。サーバーの trapnote/sysload.py。確認事項 174 回目）: 自動判定と追加学習の間に使う CPU のコアの数。
+   auto = 少し空ける（ノート PC では多めに）/ light = コアの半分 / full = 全部（v0.4.2 までと同じ）。設定の窓と、自動判定の窓で選べる。
+   loadLineHtml(ld, withSelect) = いまの設定で何をどれだけ使うか（env.load = sysload.plan）を 1 行で出す。自動判定と追加学習の窓の、環境の行の下 */
+function loadOptions(cur) {
+  const v = ['auto', 'light', 'full'].includes(cur) ? cur : 'auto';
+  return ['auto', 'light', 'full'].map(k => `<option value="${k}" ${k === v ? 'selected' : ''}>${esc(t('ld_' + k))}</option>`).join('');
+}
+function loadLineHtml(ld, withSelect) {
+  if (!ld) return '';
+  const gb = b => (b / 1073741824).toFixed(b >= 10 * 1073741824 ? 0 : 1) + ' GB';
+  const fmt = (key, o) => t(key).replace(/\{(\w+)\}/g, (_, k) => (o[k] != null ? o[k] : ''));
+  const parts = [];
+  parts.push(esc(fmt(ld.threads < ld.cores ? 'ld_cpu' : 'ld_cpu_all', { n: ld.threads, m: ld.cores })) + (ld.threads_env ? esc(fmt('ld_env', { v: ld.threads_env })) : '') + (ld.level === 'auto' && ld.laptop ? esc(t('ld_laptop')) : ''));
+  if (ld.memory) { const low = ld.memory.available < 2 * 1073741824; parts.push(`<span class="${low ? 'sp-warn' : ''}">${esc(fmt('ld_mem', { t: gb(ld.memory.total), a: gb(ld.memory.available) }))}${low ? esc(t('ld_mem_low')) : ''}</span>`); }
+  if (ld.vram_total) parts.push(esc(fmt('ld_vram', { t: gb(ld.vram_total) })) + (ld.batch_cap && ld.batch < ld.batch_size ? esc(fmt('ld_batch', { n: ld.batch })) : ''));
+  else if (ld.batch_cap && ld.batch < ld.batch_size) parts.push(esc(fmt('ld_batch_only', { n: ld.batch })));
+  const small = ld.vram_total && ld.vram_total < 6.5 * 1073741824;
+  return `<span class="ld-title">${esc(t('ld_title'))}</span> ${withSelect ? `<select id="ldSel" title="${esc(t('s_load_help'))}">${loadOptions(ld.level)}</select>` : `<b>${esc(t('ld_' + ld.level))}</b>`} <span class="ld-parts">${parts.join(' ・ ')}</span>${withSelect ? '' : ` <span class="info">${esc(t('ld_change'))}</span>`}${small ? `<div class="info">${esc(t('ld_vram_small'))}</div>` : ''}`;
+}
+
 async function settingsDialog() {
   const s = S.settings, p = S.project, ps = (p && p.settings) || {};
   const ff = (S.snap && S.snap.ffmpeg) || {};
@@ -86,6 +106,7 @@ async function settingsDialog() {
     <div class="form-row"><label>${esc(t('s_width'))}</label><input type="number" id="sWidth" value="${esc(s.transcode_max_width)}" min="320" step="16"></div>
     <div class="form-row"><label>${esc(t('s_prefetch'))}</label><input type="number" id="sPrefetch" value="${esc(s.prefetch_n)}" min="0" max="20"></div>
     <div class="form-row"><label>${esc(t('s_copy_workers'))}</label><input type="number" id="sCopyWorkers" value="${esc(s.copy_workers ?? 3)}" min="1" max="8"><div class="help">${esc(t('s_copy_workers_help'))}</div></div>
+    <div class="form-row"><label>${esc(t('s_load'))}</label><select id="sLoad">${loadOptions(s.load)}</select><div class="help">${esc(t('s_load_help'))}</div></div>
     <div class="form-row"><label>${esc(t('s_avi_direct'))}</label><input type="checkbox" id="sAviDirect" ${s.avi_direct !== false ? 'checked' : ''}><div class="help">${esc(t('s_avi_direct_help'))}</div></div>
     <div class="form-row"><label>${esc(t('s_auto_advance'))}</label><input type="checkbox" id="sAdv" ${s.auto_advance !== false ? 'checked' : ''}></div>
     <div class="form-row"><label>${esc(t('s_port'))}</label><input type="number" id="sPort" value="${esc(s.port)}"></div>
@@ -138,7 +159,7 @@ async function settingsDialog() {
     try {
       const ch = { user_name: m.querySelector('#sUser').value, language: m.querySelector('#sLang').value, ffmpeg_path: m.querySelector('#sFfmpeg').value,
         cache_limit_gb: parseFloat(m.querySelector('#sCache').value), transcode_max_width: parseInt(m.querySelector('#sWidth').value), prefetch_n: parseInt(m.querySelector('#sPrefetch').value), copy_workers: parseInt(m.querySelector('#sCopyWorkers').value),
-        auto_advance: m.querySelector('#sAdv').checked, port: parseInt(m.querySelector('#sPort').value), avi_direct: m.querySelector('#sAviDirect').checked };
+        auto_advance: m.querySelector('#sAdv').checked, port: parseInt(m.querySelector('#sPort').value), avi_direct: m.querySelector('#sAviDirect').checked, load: m.querySelector('#sLoad').value };
       S.settings = await api('/api/settings', ch);
       if (p) {
         const pc = { name: m.querySelector('#pName').value, pattern: m.querySelector('#pPattern').value, skip_names: m.querySelector('#pSkip').value, z_is_utc: m.querySelector('#pZ').checked };
@@ -645,6 +666,7 @@ async function detectDialog(preset) {
   // preset = {mode: 'reclass', classifier: 'local:<名前>'}（追加学習の窓から「付け直す」で開いたとき）
   const m = showModal(`<h3>${esc(t('dt_title'))}</h3><div class="note">${esc(t('dt_help'))}</div>
     <div id="dtEnv" class="env-row">${esc(t('loading'))}</div>
+    <div id="dtLoad" class="load-line"></div>
     <div class="form-row not-lite"><label>${esc(t('dt_mode'))}</label><select id="dtMode"><option value="detect">${esc(t('dt_mode_detect'))}</option><option value="reclass">${esc(t('dt_mode_reclass'))}</option></select></div>
     <div id="dtModeHelp" class="note hidden">${esc(t('dt_mode_reclass_help'))}</div>
     <div class="form-row"><label>${esc(t('dt_range'))}</label><select id="dtRange"><option value="all">${esc(t('ex_all'))}</option><option value="filter">${esc(t('ex_filter'))}</option></select></div>
@@ -718,6 +740,9 @@ async function detectDialog(preset) {
       const envOk = env.ok || (isLite() && env.torch && env.megadetector);          // Lite は検出だけ: SpeciesNet がなくても始められる
       if (!envOk) envHtml += `<div class="note">${esc(t('dt_env_missing'))}</div>`;
       q('#dtEnv').innerHTML = envHtml;
+      q('#dtLoad').innerHTML = loadLineHtml(env.load, true);          // PC への負荷: 使うコアの数など。ここで選び直せる（設定に保存して、見積もりを出し直す）
+      const lsel = q('#ldSel');
+      if (lsel) lsel.onchange = async () => { try { S.settings = await api('/api/settings', { load: lsel.value }); plan(); } catch (e) { toast(e.message, 'error'); } };
       q('#dtPlan').innerHTML = `<span>${esc(t('dt_n_all'))} <b>${r.n_all}</b></span><span>${esc(t('dt_n_todo'))} <b>${r.n_todo}</b>${r.n_todo !== r.n_todo_unverified ? ` (${esc(t('dt_unverified'))} ${r.n_todo_unverified})` : ''}</span><span>${esc(t('dt_n_done'))} <b>${r.n_done}</b></span>` +
         (r.n_low ? `<span>${esc(t('det_low'))} <b>${r.n_low}</b></span>` : '') + (r.n_failed ? `<span>${esc(t('det_failed'))} <b>${r.n_failed}</b></span>` : '') +
         (r.pending_meta ? `<span class="flag-low">${esc(t('ar_pending_meta'))}: ${r.pending_meta}</span>` : '');
@@ -1128,6 +1153,7 @@ async function trainDialog(showName, preset) {
   // preset = {holdout_batches: ['gold']}（横断の「学習と評価」から開いたとき。評価用の組を検証用にして始める）
   const m = showModal(`<h3>${esc(t('tr_title'))}</h3><div class="note">${esc(t('tr_help'))}</div>
     <div id="trEnv" class="env-row">${esc(t('loading'))}</div>
+    <div id="trLoad" class="load-line"></div>
     <div id="trPlan" class="dt-counts"></div>
     <div id="trSpecies" class="info"></div>
     <div class="form-row"><label>${esc(t('tr_kind'))}</label><select id="trKind"><option value="A">${esc(t('tr_kind_a'))}</option><option value="B">${esc(t('tr_kind_b'))}</option></select></div>
@@ -1257,6 +1283,7 @@ async function trainDialog(showName, preset) {
       const ti = env.torch_info;
       if (ti && !ti.error) envHtml += ti.cuda ? `<span class="ok">CUDA ✓ ${esc(ti.gpu || '')}</span>` : (ti.mps ? `<span class="ok">Apple MPS ✓</span>` : `<span class="ng">CUDA ✗</span>`);
       q('#trEnv').innerHTML = envHtml;
+      q('#trLoad').innerHTML = loadLineHtml(env.load, false);
       // 公開する版: 微調整（方式 B）は、GPU がある PC でだけ選べる（確認事項 125 回目）。GPU がなければ、選択肢から外して、そのことを書く。研究用は、どの PC でも選べる
       if (!isResearch() && !(ti && !ti.error && (ti.cuda || ti.mps))) {
         const ob = q('#trKind option[value="B"]');

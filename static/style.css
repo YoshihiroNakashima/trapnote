@@ -200,6 +200,11 @@ pre.cmd { white-space: pre-wrap; word-break: break-all; background: #f2f3f5; bor
 #detInfo { font-size: 11px; margin-top: 2px; line-height: 1.5; }
 #vbBoxesWrap.dim { opacity: .45; }
 .env-row { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; }
+/* 自動判定・追加学習の窓: PC への負荷（使うコアの数、メモリ）の 1 行 */
+.load-line { margin: 6px 0 2px; font-size: 12px; line-height: 1.7; }
+.load-line .ld-title { font-weight: bold; }
+.load-line select { font: inherit; font-size: 12px; padding: 1px 4px; border: 1px solid var(--border); border-radius: 4px; }
+.load-line .ld-parts { color: var(--muted); }
 .env-row span { padding: 1px 8px; border-radius: 10px; background: #eee; }
 .env-row span.ok { background: #d9f2de; color: #1e6b2e; }
 .env-row span.ng { background: #fde2e1; color: #b3261e; }

@@ -240,7 +240,8 @@ ffprobe がない PC でもこの経路を使う（確認事項 148 回目。前
   そこで、`SetProcessInformation`（ProcessPowerThrottling）で、ControlMask に EXECUTION_SPEED を立て、StateMask を 0 にして、「絞らない」と伝える
   （ControlMask が 0 = Windows まかせ = 既定。両方を立てると「いつも絞る」= タスク マネージャーの効率モード）。
   設定 `full_speed`（`data/settings.json`。既定 true）を false にすると、呼ばない（Windows まかせ）。画面には出していない。
-  この指定は、子プロセス（ffmpeg）には引き継がれない。Windows 以外では何もしない。スレッドの数と優先度は変えていない。試験は `tests/test_power_throttling.py`。
+  この指定は、子プロセス（ffmpeg）には引き継がれない。Windows 以外では何もしない。優先度は変えていない。試験は `tests/test_power_throttling.py`。
+  スレッドの数は、確認事項 174 回目から、設定 `load` で決める（既定では、コアを少し空ける。下の「処理中の PC への負荷」）。この節の測定は、全部のコアを使ったとき（いまの `full`）のもの。
 - **測った時間**（Core i7-12700K = P コア 8 + E コア 4、メモリ 32 GB、AC、Windows 11 Pro 26H2、GPU を使わない設定、MDv1000-spruce。
   約 20 秒・30 fps の動画 9 本 = 1296×720 が 6 本と 1920×1080 が 3 本。1 本から 45 フレーム。起動.bat と同じ形で起動し、「裏の処理」に出る「秒/本」を読んだ）:
 
@@ -586,7 +587,7 @@ MegaDetector（MDv1000-spruce、CPU）は本物で動かした。SpeciesNet の�
 Camtrap DP の書き出しは `tests/test_camtrapdp.py`（表の定義を公式の table schema の照合値と比べる、判定との対応、地点の表、説明とライセンス、書き出す前の検査 = 必須の項目が足りなければ書かない、置く前の照合、2 種の動画と記録ごとの行）、
 ffprobe がない PC でのメタデータの取得は `tests/test_meta_no_ffprobe.py`（ffmpeg だけで動く）、
 種リストと種の登録は `tests/test_species_list.py`（はじめの中身、CSV のひな形と読み込み、SpeciesNet の種の一覧 = 小さな偽物のファイルで、API）と `tests/test_species_register.py`（和名だけの種を続けて登録できる、CSV 表記・キーの重なりを断る）、
-一覧の「表示する拡張子」は `tests/test_ext_filter.py`、種の行ごとの項目の既定値と書き出し（CSV・Timelapse・動画の一覧）は `tests/test_field_defaults.py`、
+処理中の PC への負荷（使うコアの数）は `tests/test_sysload.py`、一覧の「表示する拡張子」は `tests/test_ext_filter.py`、種の行ごとの項目の既定値と書き出し（CSV・Timelapse・動画の一覧）は `tests/test_field_defaults.py`、
 Windows の電力の絞り込みから外すことは `tests/test_power_throttling.py`（指定が「絞らない」になる、子プロセスには引き継がれない、設定 `full_speed`）、
 YOLO の書き出しは `tests/test_yolo_export.py`（OpenCV で作る小さな MJPEG と偽のモデルで、学習フレーム・全フレーム・名前の重なり・背景・class 番号）。
 フォルダの走査が OS による違いに左右されないことは `tests/test_scan_names.py`（フォルダの中のファイルを名前順に登録する、大文字と小文字だけが違う名前があっても登録が失敗しない、ルートと名前の前半が同じ隣のフォルダをルートの中とみなさない）。
@@ -688,6 +689,42 @@ GitHub Actions で流したときは、結果の要点（まとめの行、結�
 
 確かめたこと: pytest（`tests/test_species_register.py`、`tests/test_ext_filter.py`、`tests/test_field_defaults.py` を足した）。画面は、Linux の Chromium（Playwright。MJPEG の AVI、H.264 の MP4、JPG の小さなプロジェクトと、1,200 件のプロジェクト）で、
 1〜8 のそれぞれを操作して確かめた（8 は、公開されている分類表の行から作った、30 行の小さなラベルの一覧で。本物のモデルのファイルでは確かめていない）。Windows と Mac の実機のブラウザ（Edge、Chrome、Safari）では確かめていない。
+
+## 処理中の PC への負荷（確認事項 174 回目。2026年12月19日）
+
+「ノート PC で、自動判定や追加学習の間、PC 全体が固まることがある」（メモリは 16 GB 以上。処理の間ずっと）という知らせを受けて、使う CPU のコアの数を決められるようにした（`trapnote/sysload.py`、設定 `load`）。
+固まる様子は、こちらでは再現できていない（確かめられる PC がない）。下は、プログラムを読んで分かったことと、そこから決めた対策。
+
+- **なぜ重くなるか（プログラムから分かること）**: 検出と種の判別は、サーバーのプロセスの中で、torch が CPU の全部のコアを使う計算（スレッドの数は torch の既定 = コアの数）。
+  優先度はふつうのままで、確認事項 151 回目からは、Windows の電力の絞り込みからも外してある（P コアを使う）。デスクトップでは速いが、ノート PC では、全部のコアが埋まり、熱で周波数も落ちる。
+- **設定 `load`**（`data/settings.json`。「設定」の窓と、「自動判定」の窓の「PC への負荷」で選ぶ）:
+
+  | 値 | 使うスレッドの数（torch がはじめに決めた数 = コアの数 から） |
+  |---|---|
+  | `auto`（既定） | ノート PC（バッテリーのある PC）: 4 分の 1（最低 2 個）を空ける（4 コア → 2、8 → 6、12 → 9、16 → 12）。それ以外: 4 コア以上なら 1 個空ける |
+  | `light` | 半分。一度にモデルに入れる枚数も 4 まで |
+  | `full` | 全部（v0.4.2 までと同じ） |
+
+  自動判定（`DetectJob`）、追加学習の方式 B（`TrainJob`）、本体を使う判定の付け直し（`ReclassifyJob`）が、始めるときに `ModelHub.apply_load` → `sysload.apply` を呼び、`torch.set_num_threads` で決める。
+  決めた内容は、記録（`app.log`）に 1 行出す（「負荷: 自動（ノート PC）、CPU 12 コアのうち 9 スレッド、メモリ 15.8 GB（空き 9.1 GB）…」）。画面の 2 つの窓にも、同じ内容を出す（`env.load` = `sysload.plan`）。
+  ノート PC かどうかは、バッテリーの有無で見る（Windows は `GetSystemPowerStatus`、macOS は `pmset -g batt`、Linux は `/sys/class/power_supply`）。
+  起動のときに環境変数 `OMP_NUM_THREADS` か `MKL_NUM_THREADS` があれば、利用者の指定とみなして、スレッドの数は変えない
+  （yolov5 は、読み込まれたときに `OMP_NUM_THREADS` を書くので、起動のときの値で見る。`sysload._ENV_AT_START`）。
+- **GPU のメモリが小さいとき**: CUDA の専用メモリが 6.5 GiB 未満なら、一度にモデルに入れる枚数を 4 まで（3.5 GiB 未満は 2 まで）にする（`sysload.batch_cap_for`、`ModelHub.batch`）。8 GB 以上の GPU は、設定のまま。`full` では付けない。
+  Windows の NVIDIA のドライバ（536.40 以降）は、GPU のメモリが足りなくなると、PC のメモリに溢れさせる（CUDA - Sysmem Fallback Policy）。溢れると、極端に遅くなり、PC ごと重くなる。
+  追加学習（方式 B）のバッチ（`train_batch_b`）は、学習の結果が変わるので、変えない。
+- **採らなかった方法**: プロセスの優先度を下げる方法は、採らなかった。P コアと E コアが混ざった CPU では、優先度が「通常以下」のプロセスが E コアだけに回される、という報告がある
+  （Windows 10 の Core i7-13700、Windows 11 の IDLE_PRIORITY_CLASS など）。Microsoft の資料「Quality of Service」にも、優先度を下げたスレッドは、低い QoS とみなされうる、とある。
+  確認事項 151 回目に測った PC でも、優先度を変えるとコアの割り当てが変わった。ノート PC の CPU の多くはこの形なので、何倍も遅くなるおそれがある。
+  OpenCV の並列の数も変えない（MegaDetector を読み込むと、yolov5 / ultralytics が `cv2.setNumThreads(0)` にするので、検出の間は、もともと並列でない）。
+  フレームをメモリに持つ量（1 本ぶんと、先読みの 1 本ぶん）は、変えていない（知らせのあった PC は、メモリが 16 GB 以上）。方式 A の学習（numpy）のスレッドの数も、変えていない。
+- **計算の結果**: スレッドの数を変えると、最後の全結合の層の丸めの誤差（1e-9 ほど。確率では 1e-10 ほど）だけが変わる。畳み込みは、ビット単位で同じ。一度に入れる枚数は、CPU では、変えても結果はビット単位で同じ
+  （torch 2.16 の CPU 版、小さな畳み込みのネットワークで確かめた。SpeciesNet と MegaDetector そのものでは確かめていない）。保存する確率は小数 3〜4 桁、特徴量は最後の層の手前なので、保存される値は変わらないはず。
+  再現用のスクリプトは、この設定を見ない（torch の既定のスレッドの数で動く）。
+- **確かめたこと**: 設定で、プロセスの CPU の使用が変わること（2 コアの Linux で、`full` = 187%、1 スレッドにすると 99%。次の処理から変わる）。画面（設定の窓、自動判定と追加学習の窓）と、偽のモデルでの自動判定、記録の 1 行。
+  pytest は `tests/test_sysload.py`。
+- **確かめていないこと**: ノート PC で、固まらなくなるか。Windows と macOS での動き（バッテリーの見分け、メモリの読み出し）。P コアと E コアが混ざった CPU での速さ。GPU のある PC（一度に入れる枚数の上限）。
+  コアを空けても固まるなら、原因は別にある（GPU のメモリ、GPU の負荷、熱）。そのときは、`app.log` の「負荷:」の行と、タスク マネージャーの「パフォーマンス」（CPU、メモリ、GPU の「専用 GPU メモリ」と「共有 GPU メモリ」）の様子を聞く。
 
 ## ライセンス
 

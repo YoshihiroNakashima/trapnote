@@ -533,6 +533,7 @@ class DetectJob(Job):
         db = project.db
         opt = self.options
         hub = ctx.model_hub()
+        hub.apply_load()                               # PC への負荷の設定（使うコアの数など。sysload.py）
         s = detect.project_settings(project)
         classify = (opt.get("classifier") or s.get("classifier") or "speciesnet") != "none"
         # 対象
@@ -660,6 +661,7 @@ class TrainJob(Job):
         self.phase = "collect"
         if kind == "B":
             hub = ctx.model_hub()
+            hub.apply_load()                           # PC への負荷の設定（使うコアの数。sysload.py）。学習のバッチ（train_batch_b）は変えない
             s = detect.project_settings(project)
             self.current = T("モデルを読み込み中", "Loading the models")
             hub.load_classifier(s.get("speciesnet_model"), None, self.stop_flag.is_set)
@@ -714,6 +716,9 @@ class ReclassifyJob(Job):
         want = self.classifier
         self.current = T("モデルを読み込み中", "Loading the model")
         hub.set_local(project, want if want.startswith("local:") else "speciesnet", s.get("speciesnet_model"))     # 方式 A なら本体は読まない
+        import sys
+        if "torch" in sys.modules:                     # 本体を使うとき（方式 B のモデル）だけ: PC への負荷の設定（使うコアの数。sysload.py）。方式 A は torch を読み込まないので、何もしない
+            hub.apply_load()
         if hub.classifier_name is None:
             hub.classifier_name = s.get("speciesnet_model")
         project.update_settings(dict(classifier=want))

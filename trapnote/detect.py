@@ -27,6 +27,7 @@ import urllib.request
 import numpy as np
 
 from .db import N_BOXES_SQL_ONE, now_iso
+from . import sysload      # noqa: F401  起動のときに読み込んでおく（スレッドの数を決める環境変数を、ML のライブラリが書き換える前に見るため。sysload._ENV_AT_START）
 from .paths import cache_name
 from .project import PROJECT_DEFAULTS
 from .lang import N, T
@@ -76,6 +77,15 @@ def env_status(settings=None, models_dir: str | None = None) -> dict:
     st["md_files"] = {k: os.path.isfile(os.path.join(models_dir, v[0])) for k, v in MD_MODELS.items()} if models_dir else {}
     st["speciesnet_cached"] = bool(models_dir) and os.path.isdir(os.path.join(models_dir, "kagglehub"))
     st["md_choices"] = md_choices()
+    try:                                              # PC への負荷の設定で、何をどれだけ使うか（画面に出す。何も変えない）
+        ti = st["torch_info"] or {}
+        dev = (hub.device if hub and hub.device else None) or (("cuda" if ti.get("cuda") else "mps" if ti.get("mps") else "cpu") if ti and not ti.get("error") else None)
+        if dev == "cuda" and str((settings or {}).get("device") or "auto") == "cpu":
+            dev = "cpu"
+        st["load"] = sysload.plan(settings, dev, (hub.vram_total if hub and hub.vram_total else ti.get("vram_total")) if dev == "cuda" else None)
+    except Exception as e:
+        log.debug("load plan: %s", e)
+        st["load"] = None
     return st
 
 
@@ -88,13 +98,23 @@ def torch_info() -> dict:
     if _torch_info is None:
         try:
             import torch
+            sysload.base_threads()                    # torch がはじめに決めたスレッドの数を、変える前に覚えておく（設定 load。sysload.py）
             cuda = bool(torch.cuda.is_available())
             _torch_info = dict(version=torch.__version__, cuda=cuda, cuda_version=getattr(torch.version, "cuda", None),
-                               gpu=torch.cuda.get_device_name(0) if cuda else None,
+                               gpu=torch.cuda.get_device_name(0) if cuda else None, vram_total=gpu_memory_total() if cuda else None,
                                mps=bool(getattr(torch.backends, "mps", None) and torch.backends.mps.is_available()))
         except Exception as e:
             _torch_info = dict(version=None, cuda=False, cuda_version=None, gpu=None, mps=False, error=str(e))
     return _torch_info
+
+
+def gpu_memory_total() -> int | None:
+    """GPU（CUDA の 0 番）の専用メモリ（バイト）。読めなければ None"""
+    try:
+        import torch
+        return int(torch.cuda.get_device_properties(0).total_memory)
+    except Exception:
+        return None
 
 
 def probe_device(pref: str = "auto") -> tuple[str, str]:
@@ -263,6 +283,9 @@ class ModelHub:
         self._masks: dict[str, np.ndarray | None] = {}
         self.head = None                  # 第 3 段階 方式 A: 特徴量 → 種コードの分類器（train.Head）
         self.local: dict | None = None    # 使っている追加学習のモデル {name, kind, classes}
+        self.vram_total: int | None = None     # GPU（CUDA）の専用メモリ（バイト）
+        self.batch_cap: int | None = None      # 一度にモデルに入れる枚数の上限（設定 load と GPU のメモリから。apply_load が決める。None = 設定のまま）
+        self.load: dict | None = None          # apply_load の結果（画面と記録に出す）
         ModelHub.instance = self
 
     def cls_label(self) -> str:
@@ -298,7 +321,21 @@ class ModelHub:
     def ensure_device(self):
         if self.device is None:
             self.device, self.device_name = probe_device(self.settings.get("device", "auto"))
+            self.vram_total = gpu_memory_total() if self.device == "cuda" else None
         return self.device
+
+    def apply_load(self) -> dict:
+        """自動判定・追加学習を始めるときに呼ぶ: PC への負荷の設定（load。sysload.py）のとおりに、計算に使うスレッドの数と、一度に入れる枚数の上限を決める"""
+        dev = self.ensure_device()
+        self.load = sysload.apply(self.settings, dev, self.vram_total)
+        self.batch_cap = self.load.get("batch_cap")
+        log.info("%s", sysload.describe(self.load))
+        return self.load
+
+    def batch(self) -> int:
+        """一度にモデルに入れる枚数: 設定 batch_size。GPU のメモリが小さいとき・負荷を控えめにしたときは、その上限まで"""
+        bs = max(1, int(self.settings.get("batch_size") or 8))
+        return min(bs, self.batch_cap) if self.batch_cap else bs
 
     def resolve_md(self, name: str) -> str:
         if name in (None, "", "auto"):
@@ -467,7 +504,7 @@ class ModelHub:
         if isinstance(det, FakeDetector):
             return det.detect(images, threshold)
         out = []
-        bs = max(1, int(self.settings.get("batch_size") or 8))
+        bs = self.batch()
         for i in range(0, len(images), bs):
             chunk = images[i:i + bs]
             res = det.generate_detections_one_batch(chunk, [f"f{i + k}" for k in range(len(chunk))], detection_threshold=threshold, image_size=image_size or None)
@@ -499,7 +536,7 @@ class ModelHub:
             return np.zeros((0, n_out), dtype=np.float32), None
         batch = np.stack(arrs, axis=0).astype(np.float32)
         probs, feats = [], []
-        bs = max(1, int(self.settings.get("batch_size") or 8))
+        bs = self.batch()
         with torch.no_grad():
             for i in range(0, len(batch), bs):
                 self._feat_buf = []
