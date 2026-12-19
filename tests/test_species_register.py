@@ -144,3 +144,18 @@ def test_screen_texts_exist_in_both_languages():
         assert pub.count(f" {key}: '") == 2, key                                                 # 日本語と英語
         assert f"'{key}'" in js, key                                                             # 画面が使っている
     assert "/api/species/check" in js
+
+
+def test_candidate_search_script():
+    """候補の一覧（static/species.js の spCandidatesPane）: 探している間は、区分の印にかかわらず全部の候補から探す。見つからないときは「1 種ずつ入れる」へ案内する。
+    動きそのものは、ブラウザで確かめる。ここは、決まりごとが残っているかだけを見る"""
+    static = os.path.join(os.path.dirname(HERE), "static")
+    js = open(os.path.join(static, "species.js"), encoding="utf-8").read()
+    pub = open(os.path.join(static, "i18n_public.js"), encoding="utf-8").read()
+    pane = js[js.index("function spCandidatesPane(box, o) {"):js.index("// ---------- 種リストの窓 ----------")]
+    assert "if (text) return data.rows.filter(x => shown(x) && hit(x, text));" in pane                      # 探しているときは、f[groupOf(x)] も f.higher も見ない
+    assert "o.onManual(prefillOf(f.q))" in pane and js.count("onManual:") == 2                              # 種リストの窓と、候補の窓の両方から「1 種ずつ入れる」へ
+    assert "opts.prefill" in js
+    for key in ("sk_searching", "sk_nohit", "sk_where_country", "sk_where_all", "sk_nohit_why", "sk_nohit_country", "sk_nohit_ja", "sk_nohit_manual", "sk_nohit_genus", "sk_nohit_btn", "sk_nohit_have"):
+        assert pub.count(f" {key}: '") == 2, key
+        assert f"'{key}'" in js, key

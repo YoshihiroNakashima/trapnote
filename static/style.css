@@ -521,6 +521,11 @@ details.ex-card[open] > summary { background: #e7edff; border-radius: 8px 8px 0 
 .sk-tools { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 6px 0; }
 .sk-tools input[type=text] { flex: 1; min-width: 180px; font: inherit; padding: 4px 6px; border: 1px solid var(--border); border-radius: 4px; }
 .sk-bar { display: flex; gap: 8px; align-items: center; font-size: 12px; margin: 4px 0; }
+/* 候補を探している間は、区分の印が効かない（全部の候補から探す）ので、薄くする。見つからなかったときの説明 */
+.sk-tools.sk-searching label.chk { opacity: .45; }
+.sk-nohit { margin: 6px 0; padding: 8px 12px; border: 1px solid #c9b27a; border-radius: 6px; background: #fff8e6; font-size: 12.5px; line-height: 1.6; }
+.sk-nohit .sk-nohit-head { font-weight: bold; }
+.sk-nohit button { margin-top: 6px; }
 /* 種リストの窓: 上に登録した種、下にその国の候補（確認事項 150 回目）。どちらも窓の中で巻き上げる。登録した種がまだないときは、候補を広く出す */
 .sp-section { margin: 14px 0 4px; }
 .sp-section b { font-size: 14px; margin-right: 6px; }

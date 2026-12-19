@@ -93,6 +93,11 @@ function spWireMethods(m, opts) {
 //   o.hideHave    登録済みの種を出さない（種リストの窓では、上の表にあるので）
 //   o.needCountry 国が空のときは、一覧の代わりに「国を入れると出ます」を出す（「国を決めずに全部出す」も選べる）
 //   o.onRegister  あれば、一覧の上に「選んだ k 種を登録」のボタンを出す
+//   o.onManual(pre)  あれば、探して見つからなかったときに「1 種ずつ入れる」を開くボタンを出す（pre = 探した文字から作った、はじめに入れておく値）
+// 探す欄に文字を入れている間は、区分の印（哺乳類・鳥類・そのほか・属や科）にかかわらず、全部の候補から探す。
+//   以前は、印を付けた区分（はじめは哺乳類だけ）の中しか探さなかったので、鳥を探しても、SpeciesNet にある種まで「候補はありません」になっていた。
+// 見つからないときは、理由（候補は SpeciesNet が知っている種だけ。英名か学名で探す）と、「1 種ずつ入れる」で登録できることを出す。
+//   学名（属 種）で探して、同じ属の候補があれば、それを並べる（キジバト Streptopelia orientalis → Streptopelia 属の候補。登録すると、自動判定では、その属のラベルが集まる）
 //   o.onCount(k)  選んだ数が変わったとき、o.onData(data) = 候補を読んだとき
 // 返り値: load(country) = 読み直す（country を渡さなければ、プロジェクトの国）、picked = 選んだ種、stop() = モデルの取得を待つのをやめる
 function spCandidatesPane(box, o) {
@@ -104,9 +109,38 @@ function spCandidatesPane(box, o) {
   const alive = () => document.body.contains(box);
   const stop = () => { if (poll) { clearInterval(poll); poll = null; } };
   const groupOf = x => x.cls === 'mammalia' ? 'mam' : (x.cls === 'aves' ? 'bird' : 'other');
+  const qText = () => f.q.trim().toLowerCase().replace(/\s+/g, ' ');
+  const hit = (x, text) => x.name.toLowerCase().includes(text) || x.sci.toLowerCase().includes(text) || x.order.includes(text) || x.family.includes(text);
+  const shown = x => !(o.hideHave && x.have);
   const visible = () => {
-    const text = f.q.trim().toLowerCase();
-    return data.rows.filter(x => !(o.hideHave && x.have) && f[groupOf(x)] && (f.higher || x.rank === 'species') && (!text || x.name.toLowerCase().includes(text) || x.sci.toLowerCase().includes(text) || x.order.includes(text) || x.family.includes(text)));
+    const text = qText();
+    if (text) return data.rows.filter(x => shown(x) && hit(x, text));           // 探しているとき: 区分の印にかかわらず、全部の候補から
+    return data.rows.filter(x => shown(x) && f[groupOf(x)] && (f.higher || x.rank === 'species'));
+  };
+  const genusOf = x => x.sci.toLowerCase().split(' ')[0];
+  // 探して見つからなかったとき、同じ属の候補（「属 種」の形で探したときだけ。属の区分の行も入れる）
+  const sameGenus = text => { const w = text.split(' '); return w.length >= 2 ? data.rows.filter(x => shown(x) && (x.rank === 'species' || x.rank === 'genus') && genusOf(x) === w[0]) : []; };
+  // 探した文字 →「1 種ずつ入れる」に、はじめに入れておく値: 仮名・漢字なら和名、学名らしければ学名（頭を大文字に）、ほかは英名
+  const prefillOf = raw => {
+    const s = raw.trim().replace(/\s+/g, ' ');
+    if (/[\u3040-\u30ff\u3400-\u9fff]/.test(s)) return { name_ja: s };
+    const low = s.toLowerCase(), first = low.split(' ')[0];
+    const known = data.rows.some(x => genusOf(x) === first || x.family === first || x.order === first || x.cls === first);
+    const binomial = /^[A-Za-z][a-z-]+( [a-z-]+){1,2}$/.test(s) && (/^[A-Z]/.test(s) || known);
+    if (binomial || (!low.includes(' ') && known)) return { name_sci: low.charAt(0).toUpperCase() + low.slice(1) };
+    return { name_en: s };
+  };
+  const rowsTable = rows => `<table class="list"><tr><th></th><th>${esc(t('sk_col_name'))}</th><th>${esc(t('sp_sci'))}</th><th>${esc(t('sk_col_group'))}</th></tr>${rows.map(x => `<tr class="${x.have ? 'off' : ''}"><td><input type="checkbox" data-v="${esc(x.value)}" ${x.have && x.on ? 'checked disabled' : (picked.has(x.value) ? 'checked' : '')}></td><td>${esc(x.name)}${x.rank !== 'species' ? ` <span class="info">${esc(t('sp_ai_' + x.rank))}</span>` : ''}${x.have ? ` <span class="info">${esc(t(x.on ? 'sk_have' : 'sk_have_off'))}</span>` : ''}</td><td><i>${esc(x.sci)}</i></td><td class="info">${esc(x.order)} / ${esc(x.family)}</td></tr>`).join('')}</table>`;
+  const noHit = text => {
+    const fmt = (key, o2) => t(key).replace(/\{(\w+)\}/g, (_, k) => (o2[k] != null ? o2[k] : ''));
+    const raw = f.q.trim().replace(/\s+/g, ' ');
+    const have = o.hideHave ? data.rows.filter(x => x.have && hit(x, text)) : [];
+    if (have.length) return { html: `<div class="note sk-nothing">${esc(fmt('sk_nohit_have', { q: raw, n: have.length }))}</div>`, rows: [] };
+    const where = data.country ? fmt('sk_where_country', { c: spCountryLabel(data.country) }) : t('sk_where_all');
+    const near = sameGenus(text), ja = /[\u3040-\u30ff\u3400-\u9fff]/.test(raw);
+    const lines = [fmt('sk_nohit', { q: raw, where }), t(ja ? 'sk_nohit_ja' : 'sk_nohit_why') + (data.country && !ja ? t('sk_nohit_country') : ''), t('sk_nohit_manual')];
+    if (near.length) lines.push(fmt('sk_nohit_genus', { g: near[0].sci.split(' ')[0], n: near.length }));
+    return { html: `<div class="sk-nohit">${lines.map((s, i) => `<div${i === 0 ? ' class="sk-nohit-head"' : ''}>${esc(s)}</div>`).join('')}${o.onManual ? `<button type="button" id="skManual">${esc(t('sk_nohit_btn'))}</button>` : ''}</div>`, rows: near };
   };
   const count = () => {
     const c = bq('#skCount'), b = bq('#skReg');
@@ -115,10 +149,17 @@ function spCandidatesPane(box, o) {
     if (o.onCount) o.onCount(picked.size);
   };
   const list = () => {
-    const rows = visible(), el = bq('#skList');
+    const rows = visible(), el = bq('#skList'), text = qText();
     if (!el) return;
-    el.innerHTML = rows.length ? `<table class="list"><tr><th></th><th>${esc(t('sk_col_name'))}</th><th>${esc(t('sp_sci'))}</th><th>${esc(t('sk_col_group'))}</th></tr>${rows.map(x => `<tr class="${x.have ? 'off' : ''}"><td><input type="checkbox" data-v="${esc(x.value)}" ${x.have && x.on ? 'checked disabled' : (picked.has(x.value) ? 'checked' : '')}></td><td>${esc(x.name)}${x.rank !== 'species' ? ` <span class="info">${esc(t('sp_ai_' + x.rank))}</span>` : ''}${x.have ? ` <span class="info">${esc(t(x.on ? 'sk_have' : 'sk_have_off'))}</span>` : ''}</td><td><i>${esc(x.sci)}</i></td><td class="info">${esc(x.order)} / ${esc(x.family)}</td></tr>`).join('')}</table>` : `<div class="note sk-nothing">${esc(t('sk_nothing'))}</div>`;
+    const tools = bq('.sk-tools'), note = bq('#skSearching');
+    if (tools) tools.classList.toggle('sk-searching', !!text);                  // 探している間は、区分の印が効かないことを見せる
+    if (note) note.classList.toggle('hidden', !text);
+    if (rows.length) el.innerHTML = rowsTable(rows);
+    else if (text) { const nh = noHit(text); el.innerHTML = nh.html + (nh.rows.length ? rowsTable(nh.rows) : ''); }
+    else el.innerHTML = `<div class="note sk-nothing">${esc(t('sk_nothing'))}</div>`;
     el.querySelectorAll('input[data-v]').forEach(c => { c.onchange = () => { if (c.checked) picked.add(c.dataset.v); else picked.delete(c.dataset.v); count(); }; });
+    const mb = bq('#skManual');
+    if (mb) mb.onclick = () => o.onManual(prefillOf(f.q));
     count();
   };
   const show = () => {
@@ -146,6 +187,7 @@ function spCandidatesPane(box, o) {
     }
     const chk = (id, key, label) => `<label class="chk"><input type="checkbox" id="${id}" ${f[key] ? 'checked' : ''}> ${esc(t(label))}</label>`;
     box.innerHTML = `<div class="sk-tools"><input type="text" id="skQ" placeholder="${esc(t('sk_q'))}" spellcheck="false" value="${esc(f.q)}">${chk('skMam', 'mam', 'sk_mam')}${chk('skBird', 'bird', 'sk_bird')}${chk('skOther', 'other', 'sk_other')}${chk('skHigher', 'higher', 'sk_higher')}</div>
+      <div class="info hidden" id="skSearching">${esc(t('sk_searching'))}</div>
       <div class="sk-bar"><span id="skCount"></span><button type="button" class="small" id="skAll">${esc(t('sk_all'))}</button><button type="button" class="small" id="skClear">${esc(t('sk_clear'))}</button>${o.onRegister ? `<button type="button" class="primary" id="skReg" disabled></button>` : ''}</div>
       <div class="sp-tablebox" id="skList"></div>`;
     bq('#skQ').addEventListener('input', () => { f.q = bq('#skQ').value; list(); });
@@ -253,6 +295,8 @@ async function speciesDialog(opts) {
     hideHave: true, needCountry: true,
     onData: d => { codes = d.countries || []; spFillCountries(q('#spCountries'), codes); },
     onRegister: async () => { try { const k = await registerPicked(); await afterChange(); await pane.load(st.country); if (k) toast(t('sr_added').replace('{n}', k)); } catch (e) { toast(e.message, 'error'); } },
+    // 探して見つからなかった種を「1 種ずつ入れる」で登録する: 表で直したぶんと、候補でチェックを付けたぶんを、先に入れる
+    onManual: async pre => { try { if (pane.picked.size) await registerPicked(); else await save(); spRefreshMain(); pane.stop(); speciesManualDialog({ back: self, prefill: pre }); } catch (e) { toast(e.message, 'error'); } },
   });
   spWireCountry(q('#spCountry'), {
     codes: () => codes, current: () => st.country, same: () => countryInfo(), typing: () => { q('#spCountryInfo').textContent = ''; },
@@ -391,8 +435,13 @@ function speciesManualDialog(opts) {
     i.addEventListener('input', () => check(false));
     i.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); ok(); } });      // 日本語入力の確定の Enter では登録しない
   });
-  paint();
-  (q('#asJa') || q('#asEn')).focus();
+  // 候補を探して見つからなかったときに開いた: 探した文字を、はじめから入れておく（opts.prefill = { name_ja / name_en / name_sci }。和名の欄がない画面では、英名の欄へ）
+  const pre = opts.prefill || {};
+  if (pre.name_ja) (q('#asJa') || q('#asEn')).value = pre.name_ja;
+  if (pre.name_en) q('#asEn').value = pre.name_en;
+  if (pre.name_sci) { q('#asSci').value = pre.name_sci; q('#asSci').dispatchEvent(new Event('input')); }      // 自動判定での対応も出す
+  if (pre.name_ja || pre.name_en || pre.name_sci) check(true); else paint();
+  ([q('#asJa'), q('#asEn'), q('#asSci')].find(el => el && !el.value) || q('#asJa') || q('#asEn')).focus();      // まだ空の、はじめの名前の欄へ
 }
 
 // ---- CSV からまとめて登録: ひな形を書き出す → 種を書き込む → 読み込む（読む前に、何が変わるかを見せる） ----
@@ -454,6 +503,12 @@ async function speciesCandidatesDialog(opts) {
   const pane = spCandidatesPane(q('#skBody'), {
     onCount: k => { const b = q('#mOk'); if (b) { b.textContent = t('sk_add').replace('{k}', k); b.disabled = !k; } },
     onData: d => { codes = d.countries || []; spFillCountries(q('#skCountries'), codes); if (cur === null) { cur = d.country || ''; q('#skCountry').value = cur; } info(d); },
+    onManual: async pre => {                   // 探して見つからなかった種を「1 種ずつ入れる」で登録する（チェックを付けた候補は、先に登録する）
+      try {
+        if (pane.picked.size) { S.species = await api('/api/species/add_many', { values: Array.from(pane.picked) }).then(r => ({ species: r.species, fixed: r.fixed })); rebuildSpMap(); }
+        pane.stop(); speciesManualDialog(Object.assign({}, opts, { prefill: pre }));
+      } catch (e) { toast(e.message, 'error'); }
+    },
   });
   q('#mCancel').onclick = () => { pane.stop(); speciesRegisterDialog(opts); };
   spWireCountry(q('#skCountry'), {
