@@ -14,6 +14,7 @@ from collections import Counter
 
 from . import media
 from .db import Database, now_iso
+from .fields import species_values
 from .judge import build_where, order_sql, update_agree
 from .paths import rel_key
 from .species import read_text_any
@@ -153,7 +154,7 @@ def export_csv(project, path: str, f: dict, lang: str = "ja", include_unjudged: 
                 continue
             for j in js:
                 s = sp.get(j["species"], {})
-                sfv = fv.get((it["id"], j["id"]), {})
+                sfv = species_values(sp_fields, fv.get((it["id"], j["id"]), {}), j["species"])      # 画面に出ている値（値のない項目は既定値。動物なし・有効範囲は空）
                 svals = [_join(sfv.get(x["key"])) for x in sp_fields]
                 w.writerow(base + [s.get("csv_label") or j["species"]] + ex + icols +
                            [s.get("name_ja") or "", s.get("name_sci") or "", f"{j['confidence']:.3f}" if j.get("confidence") is not None else "",

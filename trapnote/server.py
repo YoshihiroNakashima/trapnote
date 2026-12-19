@@ -407,7 +407,7 @@ async def _body(request) -> dict:
     return json.loads(text) if text.strip() else {}
 
 
-FILTER_KEYS = ("station", "season", "folder", "folder_prefix", "status", "kind", "species", "species_src", "date_from", "date_to", "assignee", "flag", "missing", "text", "include_missing", "favorite", "corrected", "det", "agree", "exclude", "boxes", "batch", "adv")
+FILTER_KEYS = ("station", "season", "folder", "folder_prefix", "status", "kind", "species", "species_src", "date_from", "date_to", "assignee", "flag", "missing", "text", "include_missing", "favorite", "corrected", "det", "agree", "exclude", "boxes", "batch", "ext", "adv")
 
 
 def _conv_mode(conv):
@@ -818,6 +818,11 @@ def make_app(session: Session) -> web.Application:
         q = request.query
         return jr(dict(ids=await io(judge.list_ids, p.db, _filters(q), q.get("sort", "datetime"), q.get("desc") in ("1", "true"))))
 
+    async def items_exts(request):
+        """プロジェクトにある拡張子と数（一覧の「表示する拡張子」の品書きを開いたときに聞く）"""
+        p = S.need()
+        return jr(dict(exts=await io(judge.ext_counts, p.db)))
+
     async def items_bulk(request):
         p = S.need()
         b = await _body(request)
@@ -923,7 +928,10 @@ def make_app(session: Session) -> web.Application:
         if "enabled" in b:
             p.species.set_enabled([str(c) for c in b["enabled"]])
         if "rows" in b:
-            p.species.update(b["rows"], await io(S.taxa))
+            try:
+                p.species.update(b["rows"], await io(S.taxa))
+            except ValueError as e:                   # CSV 表記かキーが、ほかの種と重なっている
+                raise ApiError(str(e))
         if "keys" in b:                               # 種のショートカットキーだけを決める（右の欄の「キー設定」。確認事項 154 回目）
             try:
                 p.species.set_keys(b["keys"] if isinstance(b["keys"], dict) else {})
@@ -936,8 +944,21 @@ def make_app(session: Session) -> web.Application:
         b = await _body(request)
         if not any((b.get(k) or "").strip() for k in ("name_ja", "name_en", "name_sci")):
             raise ApiError(T("名前を入れてください", "Enter a name"))
-        row = p.species.add(b, await io(S.taxa))
+        try:
+            row = p.species.add(b, await io(S.taxa), strict=True)
+        except ValueError as e:                       # 入れた CSV 表記かキーが、ほかの種と重なっている
+            raise ApiError(str(e))
         return jr(dict(added=row, **p.species.to_dict()))
+
+    async def species_check(request):
+        """種の登録の窓が、入れている途中の値を確かめる（何も変えない）。row = 新しく登録する 1 種（species.check_new）、rows = 種リストの表の行（species.check_rows）"""
+        p = S.need()
+        b = await _body(request)
+        if isinstance(b.get("rows"), list):
+            return jr(p.species.check_rows([r for r in b["rows"] if isinstance(r, dict)]))
+        res = p.species.check_new(b.get("row") if isinstance(b.get("row"), dict) else {})
+        same = res["same"]
+        return jr(dict(res, same=None if same is None else dict(code=same["code"], name_ja=same.get("name_ja") or "", name_en=same.get("name_en") or "", name_sci=same.get("name_sci") or "", enabled=int(bool(same.get("enabled"))))))
 
     # ---- 種の登録（確認事項 149 回目）: CSV からまとめて（ひな形 → 書き換え → 読み込み）、SpeciesNet の候補から、既定の一覧から ----
     def _import_read(b) -> dict:
@@ -2010,6 +2031,7 @@ def make_app(session: Session) -> web.Application:
     r.add_get("/api/items", items)
     r.add_get("/api/items/count", items_count)
     r.add_get("/api/items/ids", items_ids)
+    r.add_get("/api/items/exts", items_exts)
     r.add_get("/api/items/{id}", item_detail)
     r.add_get("/api/items/{id}/index", item_index)
     r.add_get("/api/items/{id}/neighbor", item_neighbor)
@@ -2026,6 +2048,7 @@ def make_app(session: Session) -> web.Application:
     r.add_get("/api/species", species_get)
     r.add_post("/api/species", species_post)
     r.add_post("/api/species/add", species_add)
+    r.add_post("/api/species/check", species_check)
     r.add_post("/api/species/import", species_import)
     r.add_post("/api/species/import/preview", species_import_preview)
     r.add_post("/api/species/template", species_template)

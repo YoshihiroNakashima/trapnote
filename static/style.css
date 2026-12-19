@@ -247,7 +247,17 @@ table.matrix td.diag { background: #d9f2de; font-weight: 600; }
 table.matrix td.off { background: #fde2e1; }
 table.matrix th { white-space: nowrap; }
 /* 複数選択・右クリックの品書き・選択の帯 */
-li.item.selected { background: #dfe7ff; box-shadow: inset 3px 0 0 #3b5bdb; }
+li.item.selected { background: #cfdcff; box-shadow: inset 4px 0 0 #3b5bdb; }
+li.item.selected:hover { background: #c3d3ff; }
+li.item.selected.current { background: #bccdff; }
+/* 一覧・フォルダの木・絞り込みの欄では、ブラウザの文字の選択をさせない（Shift+クリックや Ctrl+A で、画面の文字が青くならないように）。行の選択は、上の .selected で見せる */
+#itemList, #folderTree, .list-tools, #counts, #selBar, #videoBar { user-select: none; -webkit-user-select: none; }
+.list-tools input[type=text] { user-select: text; -webkit-user-select: text; }
+/* 表示する拡張子の品書き */
+.list-tools #fExtPop { min-width: 250px; }
+.list-tools .ext-grid { grid-template-columns: repeat(2, max-content); margin: 2px 0 6px; }
+.list-tools .ext-help { max-width: 300px; white-space: normal; }
+li.empty .empty-ext { margin-top: 10px; }
 li.item .excl { color: #b3261e; margin-right: 2px; }
 .selbar { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; padding: 4px 8px; background: #eef2ff; border-bottom: 1px solid var(--border); font-size: 12px; }
 .selbar #selInfo { font-weight: 600; color: #2a44b0; margin-right: 4px; }
@@ -485,6 +495,18 @@ details.ex-card[open] > summary { background: #e7edff; border-radius: 8px 8px 0 
 .sp-chip.ok { background: #d9f2de; color: #1e6b2e; }
 .sp-chip.unknown { background: #fff4d6; color: #8a5a00; }
 .sp-warn { color: var(--danger); }
+/* 種の登録: ほかの種と同じにできない欄（CSV 表記・キー）の印、重なった欄（赤）、同じ名前の行（黄）。1 種ずつ入れる窓は、名前の段と、書き出し・キーの段に分ける */
+.sp-uniq { display: inline-block; margin-left: 4px; padding: 0 5px; border: 1px solid #c9b27a; border-radius: 8px; background: #fff8e6; color: #7a5a00; font-size: 10px; font-weight: normal; white-space: nowrap; cursor: help; vertical-align: 1px; }
+.sp-wrap input.bad, .sp-table input.bad { border-color: var(--danger) !important; background: #fff1f1; outline: 1px solid var(--danger); }
+.sp-table input.warn { border-color: #d8a200 !important; background: #fffbe8; }
+.sp-table input::placeholder, .sp-manual input::placeholder { color: #9aa1b0; }
+.sp-problems { margin: 4px 0 6px; padding: 6px 10px; border: 1px solid var(--danger); border-radius: 6px; background: #fff1f1; color: var(--danger); font-size: 12px; }
+.as-group { margin: 10px 0; padding: 6px 12px 8px; border: 1px solid var(--border); border-radius: 8px; }
+.as-group legend { padding: 0 6px; font-weight: bold; font-size: 13px; }
+.as-req, .as-opt { margin-left: 4px; font-weight: normal; font-size: 11px; }
+.as-req { color: var(--danger); }
+.as-opt { color: var(--muted); }
+.as-same { margin: 6px 0 2px; padding: 6px 10px; border: 1px solid #c9b27a; border-radius: 6px; background: #fff8e6; font-size: 12px; }
 .sp-empty { margin: 10px 0; padding: 10px 12px; border: 1px dashed var(--border); border-radius: 6px; background: #fafbfe; }
 .sp-methods { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
 .sp-method { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 10px 12px; text-align: left; border: 2px solid #c7cede; border-radius: 8px; background: #fff; cursor: pointer; white-space: normal; }

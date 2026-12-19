@@ -43,6 +43,7 @@ from datetime import datetime, timedelta
 
 from . import VERSION, media
 from .export import _iter_items, _sniff
+from .fields import species_values
 from .judge import build_where
 from .species import read_text_any
 from .lang import T
@@ -713,7 +714,7 @@ def export_camtrapdp(project, out_dir: str, f: dict | None = None, meta: dict | 
                 for j in js:
                     code = j["species"]
                     human = verified or j.get("origin") in ("csv", "manual")
-                    recs, beh, tags, notes = _species_fields(fv.get((it["id"], j["id"]), {}), sp_defs)
+                    recs, beh, tags, notes = _species_fields(species_values(sp_defs, fv.get((it["id"], j["id"]), {}), code), sp_defs)      # 判定の欄に出ている値（値のない項目は既定値。個体数なら 1）
                     kw = dict(observationTags=" | ".join(itags + tags), observationComments=" / ".join(notes))
                     if human:
                         kw.update(classificationMethod="human", classifiedBy=(it.get("verified_by") if verified else j.get("created_by")) or "",

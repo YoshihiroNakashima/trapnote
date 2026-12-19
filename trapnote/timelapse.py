@@ -503,8 +503,12 @@ def export_timelapse(project, ddb_path: str, f: dict | None = None, species_styl
     """Timelapse2 の .tdb（テンプレート）と .ddb（データ）を書く。.ddb と同じ名前の .tdb を隣に作る。
     RelativePath は .ddb を置いたフォルダからの相対パス（Timelapse の約束）なので、.ddb はメディアのルート（かその中のフォルダ）に置く。
     その外にある対象は書けないので飛ばす。動画 1 本 = 1 行: 種が複数なら Species に第 1 種、残りは Multispecies（flags なら種ごとの Flag も）。
-    種ごとの追加項目は第 1 種のもの。＋の記録は "値 (開始-終了); ..." の文字に"""
+    種ごとの追加項目は第 1 種のもの。＋の記録は "値 (開始-終了); ..." の文字に。
+    種ごとの追加項目の値は、判定の欄に出ている値（fields.species_values: 値がなければ既定値）。第 1 種が「動物なし」「有効範囲」の行と、判定のない行には、
+    種ごとの項目の値がないので、テンプレートの既定値（個体数なら 1）を入れない（数は 0、印は false、ほかは空。以前は、動物なしの行も個体数 1 になっていた）"""
     from .export import _iter_items, _join
+    from .fields import NO_SPECIES_FIELDS, species_values
+    sp_defs = [x for x in project.fields.fields if x["scope"] == "species"]
     db = project.db
     tpl = build_export_template(project, species_style, include_fields, lang)
     ddb_path = norm(ddb_path)
@@ -568,11 +572,16 @@ def export_timelapse(project, ddb_path: str, f: dict | None = None, species_styl
             if first is not None:
                 jf = next((j for j in js if j["species"] == first), js[0])
                 sfv = fv.get((it["id"], jf["id"]), {})
+            no_sp = first is None or first in NO_SPECIES_FIELDS      # 種ごとの項目の値がない行（判定なし、動物なし、有効範囲）
+            sfv = {} if no_sp else species_values(sp_defs, sfv, first)
             groups: dict[str, list[dict]] = {}
             for fc in fcols:
                 store = sfv if fc["scope"] == "species" else ifv
                 if fc["repeat"]:
                     groups.setdefault(fc["group"] or fc["key"], []).append(fc)
+                    continue
+                if fc["scope"] == "species" and no_sp and fc["data_label"]:
+                    vals[fc["data_label"]] = {"flag": "false", "counter": "0"}.get(fc["kind"], "")
                     continue
                 v = _join(store.get(fc["key"]))
                 if fc["kind"] == "flag":

@@ -128,7 +128,8 @@ function advDescribe(f, ctx) {
     });
     Object.keys(a).forEach(k => { if (k !== 'v' && !ADV_PARTS.includes(k)) add('adv.' + k, `${k}: ${JSON.stringify(a[k])}`, true); });
   }
-  Object.keys(f).forEach(k => { if (!ADV_KEYS.includes(k) && k !== 'ids' && advHas(f[k])) add('other:' + k, `${k}: ${f[k]}`); });      // 知らない鍵（あとから増えた絞り込み）
+  if (advHas(f.ext)) add('other:ext', lab('adv_ext', String(f.ext).toUpperCase().split(',').join(' / ')));      // 一覧の「表示する拡張子」（本体の画面で選ぶ。ここでは、外すことだけできる）
+  Object.keys(f).forEach(k => { if (!ADV_KEYS.includes(k) && k !== 'ids' && k !== 'ext' && advHas(f[k])) add('other:' + k, `${k}: ${f[k]}`); });      // 知らない鍵（あとから増えた絞り込み）
   return out;
 }
 /* 条件 1 つ（advDescribe の k）を外した絞り込みを返す（元の f は変えない） */

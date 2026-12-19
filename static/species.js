@@ -6,7 +6,8 @@
 // 種の名前の出し方（混ざらないように、役割を 3 つに分けてある）:
 //   名前      画面に出す。日本語の画面では和名、英語の画面では英名（なければ、もう一方 → 学名）
 //   学名      自動判定（SpeciesNet）と Camtrap DP 形式は、学名でつなぐ。入れると、自動判定での対応（種・属・科…）が自動で決まる
-//   CSV 表記  CSV の Species の列に書く名前。空なら英名から作る
+//   CSV 表記  CSV の Species の列に書く名前。空なら名前から作る（英名 → 学名 → 和名。trapnote/species.py の auto_label）。種ごとに違うものにする（キーも）。
+//             重なりは、サーバーの /api/species/check が確かめる（1 種ずつ入れる窓と、種リストの表が、入れている途中に聞く。重なった欄を赤くして、登録・保存をさせない）
 
 const SP_METHODS = ['manual', 'csv', 'cand', 'defaults'];
 
@@ -187,6 +188,33 @@ async function speciesDialog(opts) {
   const done = () => { if (pane) pane.stop(); if (opts.onClose) opts.onClose(); else closeModal(); };
   const read = () => { m.querySelectorAll('#spReg tr[data-i]').forEach(tr => { const r = rows[parseInt(tr.dataset.i)]; tr.querySelectorAll('[data-k]').forEach(inp => { r[inp.dataset.k] = inp.type === 'checkbox' ? (inp.checked ? 1 : 0) : inp.value; }); }); };
   const save = async () => { read(); S.species = await api('/api/species', { rows }); rebuildSpMap(); rows = clone(S.species.species); };      // 保存すると、新しい行に code と自動判定の対応が付く
+  // 表の確かめ: CSV 表記とキーは、種ごとに違うものにする。重なった欄を赤くして、表の上に理由を出す（保存は、サーバーが断る）。空の CSV 表記には、保存すると入る表記を薄く出す
+  let vTimer = null, vSeq = 0;
+  const validate = now => {
+    clearTimeout(vTimer);
+    const run = async () => {
+      const me = ++vSeq;
+      if (!q('#spReg tr[data-i]')) return;
+      read();
+      let res;
+      try { res = await api('/api/species/check', { rows }); } catch (e) { return; }
+      if (me !== vSeq || !q('#spReg')) return;
+      m.querySelectorAll('#spReg tr[data-i] input.bad, #spReg tr[data-i] input.warn').forEach(i => { i.classList.remove('bad', 'warn'); i.title = ''; });
+      res.problems.forEach(pb => {
+        const inp = q(`#spReg tr[data-i="${pb.i}"] [data-k="${pb.field}"]`);
+        if (!inp || inp.classList.contains('bad')) return;
+        inp.classList.add(pb.level === 'error' ? 'bad' : 'warn'); inp.title = pb.msg;
+      });
+      m.querySelectorAll('#spReg tr[data-i]').forEach(tr => { const inp = tr.querySelector('[data-k="csv_label"]'), i = parseInt(tr.dataset.i); if (inp) inp.placeholder = res.auto[i] ? (res.labels[i] || '') : ''; });
+      const errs = res.problems.filter(pb => pb.level === 'error'), box = q('#spProblems');
+      if (box) {
+        box.classList.toggle('hidden', !errs.length);
+        box.textContent = errs.length ? t('sp_tbl_bad').replace('{n}', new Set(errs.map(pb => pb.i)).size).replace('{msg}', errs[0].msg) : '';
+      }
+    };
+    if (now) return run();
+    vTimer = setTimeout(run, 200);
+  };
   const countryInfo = () => {
     const el = q('#spCountryInfo'); if (!el) return;
     el.innerHTML = !st.country_known ? `<span class="sp-warn">${esc(t('sp_country_bad'))}</span>` : (st.country ? esc(st.n_candidates != null ? t('sp_country_n').replace('{c}', spCountryLabel(st.country)).replace('{n}', st.n_candidates) : spCountryLabel(st.country)) : esc(t('sp_country_none')));
@@ -196,14 +224,16 @@ async function speciesDialog(opts) {
     const showJa = ja || rows.some(r => r.name_ja);
     const n = rows.length, on = rows.filter(r => r.enabled).length;
     const sum = t('sp_sum').replace('{n}', n).replace('{m}', on).replace('{a}', st.ai.length) + (st.no_ai.length ? t('sp_sum_noai').replace('{k}', st.no_ai.length) : '');
-    const head = `<tr><th>${esc(t('sp_use'))}</th>${showJa ? `<th>${esc(t('sp_ja'))}</th>` : ''}<th>${esc(t(showJa ? 'sp_en' : 'sp_name'))}</th><th>${esc(t('sp_sci'))}</th><th>${esc(t('sp_csv'))}</th><th>${esc(t('sp_key'))}</th><th>${esc(t('sp_ai'))}</th>${adv ? `<th>${esc(t('sp_rank'))}</th><th>${esc(t('sp_nn'))}</th><th>${esc(t('sp_sn'))}</th>` : ''}<th></th></tr>`;
+    const head = `<tr><th>${esc(t('sp_use'))}</th>${showJa ? `<th>${esc(t('sp_ja'))}</th>` : ''}<th>${esc(t(showJa ? 'sp_en' : 'sp_name'))}</th><th>${esc(t('sp_sci'))}</th><th>${esc(t('sp_csv'))} ${spUniqMark()}</th><th>${esc(t('sp_key'))} ${spUniqMark()}</th><th>${esc(t('sp_ai'))}</th>${adv ? `<th>${esc(t('sp_rank'))}</th><th>${esc(t('sp_nn'))}</th><th>${esc(t('sp_sn'))}</th>` : ''}<th></th></tr>`;
     const body = rows.map((r, i) => `<tr class="${r.enabled ? '' : 'off'}" data-i="${i}"><td><input type="checkbox" data-k="enabled" ${r.enabled ? 'checked' : ''}></td>${showJa ? `<td><input data-k="name_ja" value="${esc(r.name_ja)}"></td>` : ''}<td><input data-k="name_en" value="${esc(r.name_en)}"></td><td><input data-k="name_sci" value="${esc(r.name_sci)}" spellcheck="false"></td><td><input data-k="csv_label" value="${esc(r.csv_label)}" spellcheck="false"></td><td><input data-k="key" value="${esc(r.key)}" maxlength="1" style="width:34px"></td><td class="sp-ai">${r.code ? spAiChip(st.status[r.code]) : ''}</td>${adv ? `<td><input data-k="rank" value="${esc(r.rank)}" style="width:40px"></td><td><input type="checkbox" data-k="non_native" ${r.non_native ? 'checked' : ''}></td><td><input data-k="speciesnet" value="${esc(r.speciesnet)}" spellcheck="false"></td>` : ''}<td><button type="button" class="small del" title="${esc(t('sp_del'))}">✕</button></td></tr>`).join('');
     m.querySelector('.sp-wrap').classList.toggle('sp-noreg', !n);
     q('#spReg').innerHTML = `<div class="sp-section"><b>${esc(t('sp_reg_title'))}</b> <span class="info">${esc(sum)}</span></div>
       <div class="btn-row sp-actions"><button type="button" class="${n ? '' : 'primary'}" id="spRegister">${esc(t('sp_register'))}</button>${n ? `<button type="button" class="small" id="spAllOn">${esc(t('sp_all_on'))}</button><button type="button" class="small" id="spAllOff">${esc(t('sp_all_off'))}</button><button type="button" class="small" id="spAdv">${esc(t(adv ? 'sp_adv_off' : 'sp_adv'))}</button>` : ''}</div>
-      ${n ? `<div class="note">${esc(t('sp_names_help'))}</div><div class="sp-tablebox"><table class="list sp-table">${head}${body}</table></div>` : `<div class="sp-empty">${esc(t('sp_empty'))}</div>`}`;
+      ${n ? `<div class="note">${esc(t('sp_names_help'))}</div><div class="sp-problems hidden" id="spProblems"></div><div class="sp-tablebox"><table class="list sp-table">${head}${body}</table></div>` : `<div class="sp-empty">${esc(t('sp_empty'))}</div>`}`;
     q('#spRegister').onclick = async () => { try { await save(); if (pane) pane.stop(); speciesRegisterDialog({ back: self }); } catch (e) { toast(e.message, 'error'); } };      // 表で直したぶんは、先に保存する
     if (!n) return;
+    m.querySelectorAll('#spReg tr[data-i] input[data-k]').forEach(i => { if (['csv_label', 'key', 'name_ja', 'name_en', 'name_sci'].includes(i.dataset.k)) i.addEventListener('input', () => validate(false)); });
+    validate(true);
     m.querySelectorAll('#spReg button.del').forEach(b => { b.onclick = () => { read(); rows.splice(parseInt(b.closest('tr').dataset.i), 1); renderReg(); }; });
     q('#spAllOn').onclick = () => { read(); rows.forEach(r => { r.enabled = 1; }); renderReg(); };
     q('#spAllOff').onclick = () => { read(); rows.forEach(r => { r.enabled = 0; }); renderReg(); };
@@ -263,18 +293,29 @@ async function speciesAfterRegister(opts, msg) {
 }
 
 // ---- 1 種ずつ入れる ----
+// 上の段 = 名前（和名・英名・学名のどれか 1 つは要る）、下の段 = CSV 表記とキー（空でよい。入れるなら、ほかの種と同じにはできない = 「重複不可」の印）。
+// 入れている途中に /api/species/check で確かめて、その場で出す: 空の CSV 表記に何が入るか、同じ名前の種がもうあるか、CSV 表記・キーが重なっていないか（重なっていれば、欄を赤くして「登録」を押せなくする）。
+// 以前は、CSV 表記を空にすると、和名だけの種はどれも「sp」になり、2 種めが「同じ名前の種が既にある」とされて登録できなかった
+function spUniqMark() { return `<span class="sp-uniq" title="${esc(t('sp_uniq_tip'))}">${esc(t('sp_uniq'))}</span>`; }
 function speciesManualDialog(opts) {
   opts = opts || {};
   const ja = LANG === 'ja';
-  const m = showModal(`<div class="sp-wrap"><h3>${esc(t('sr_m_manual'))}</h3><div class="note">${esc(t('as_help'))}</div>
-    ${ja ? `<div class="form-row"><label>${esc(t('sp_ja'))}</label><input type="text" id="asJa"></div>` : ''}
-    <div class="form-row"><label>${esc(t(ja ? 'sp_en' : 'sp_name'))}</label><input type="text" id="asEn"></div>
-    <div class="form-row"><label>${esc(t('sp_sci'))}</label><input type="text" id="asSci" spellcheck="false" placeholder="${esc(t('as_sci_ph'))}"><div class="help" id="asAi"></div></div>
-    <div class="form-row"><label>${esc(t('sp_csv'))}</label><input type="text" id="asCsv" spellcheck="false" placeholder="${esc(t('as_csv_ph'))}"><div class="help">${esc(t('as_csv_help'))}</div></div>
-    <div class="form-row"><label>${esc(t('sp_key'))}</label><input type="text" id="asKey" maxlength="1" style="width:40px"></div>
-    <div class="modal-actions"><button id="mCancel">${esc(t('sr_back'))}</button><button id="mOk" class="primary">${esc(t('as_ok'))}</button></div></div>`);
+  const m = showModal(`<div class="sp-wrap sp-manual"><h3>${esc(t('sr_m_manual'))}</h3><div class="note">${esc(t('as_help'))}</div>
+    <fieldset class="as-group"><legend>${esc(t('as_sec_names'))} <span class="as-req">${esc(t('as_req'))}</span></legend>
+    ${ja ? `<div class="form-row"><label for="asJa">${esc(t('sp_ja'))}</label><input type="text" id="asJa"></div>` : ''}
+    <div class="form-row"><label for="asEn">${esc(t(ja ? 'sp_en' : 'sp_name'))}</label><input type="text" id="asEn"></div>
+    <div class="form-row"><label for="asSci">${esc(t('sp_sci'))}</label><input type="text" id="asSci" spellcheck="false" placeholder="${esc(t('as_sci_ph'))}"><div class="help" id="asAi"></div></div>
+    <div class="as-same hidden" id="asSame"></div>
+    </fieldset>
+    <fieldset class="as-group"><legend>${esc(t('as_sec_out'))} <span class="as-opt">${esc(t('as_opt'))}</span></legend>
+    <div class="form-row"><label for="asCsv">${esc(t('sp_csv'))} ${spUniqMark()}</label><input type="text" id="asCsv" spellcheck="false" placeholder="${esc(t('as_csv_ph'))}"><div class="help" id="asCsvHelp">${esc(t('as_csv_help'))}</div></div>
+    <div class="form-row"><label for="asKey">${esc(t('sp_key'))} ${spUniqMark()}</label><input type="text" id="asKey" maxlength="1" style="width:40px"><div class="help" id="asKeyHelp">${esc(t('as_key_help'))}</div></div>
+    </fieldset>
+    <div class="modal-actions"><button id="mCancel">${esc(t('sr_back'))}</button><button id="mOk" class="primary" disabled>${esc(t('as_ok'))}</button></div></div>`);
   const q = sel => m.querySelector(sel);
   q('#mCancel').onclick = () => speciesRegisterDialog(opts);
+  const rowNow = () => ({ name_ja: ja ? q('#asJa').value.trim() : '', name_en: q('#asEn').value.trim(), name_sci: q('#asSci').value.trim(), csv_label: q('#asCsv').value.trim(), key: q('#asKey').value.trim(), rank: '種', enabled: 1 });
+  const hasName = r => !!(r.name_ja || r.name_en || r.name_sci);
   let timer = null, seq = 0;
   q('#asSci').addEventListener('input', () => {            // 学名を打つと、自動判定（SpeciesNet）での対応を出す
     clearTimeout(timer);
@@ -290,9 +331,47 @@ function speciesManualDialog(opts) {
       } catch (e) { /* 出せなくても登録はできる */ }
     }, 300);
   });
+  // 確かめ: 打つたびに（少し待って）サーバーに聞き、結果を欄の下に出す。last = 最後に確かめた結果（null = まだ・確かめられなかった。そのときは、登録のときにサーバーが確かめる）
+  let chkTimer = null, chkSeq = 0, last = null;
+  const paint = () => {
+    if (!q('#asCsv')) return;
+    const row = rowNow(), named = hasName(row), res = named ? last : null;
+    const probs = (res && res.problems) || [], bad = f => probs.find(x => x.field === f);
+    const same = res && res.same;
+    const setHelp = (inp, help, prob, normal) => {
+      inp.classList.toggle('bad', !!prob);
+      help.textContent = prob ? prob.msg : normal;
+      help.className = 'help' + (prob ? ' sp-warn' : '');
+    };
+    q('#asCsv').placeholder = res && res.auto && res.label && !same ? res.label : t('as_csv_ph');
+    setHelp(q('#asCsv'), q('#asCsvHelp'), bad('csv_label'), res && res.auto && res.label && !same ? t('as_csv_auto').replace('{v}', res.label) : t('as_csv_help'));
+    setHelp(q('#asKey'), q('#asKeyHelp'), bad('key'), t('as_key_help'));
+    const sm = q('#asSame');
+    sm.classList.toggle('hidden', !same);
+    sm.textContent = same ? t('as_same').replace('{name}', spName(same)) + (same.enabled ? '' : t('as_same_off')) : '';
+    [q('#asCsv'), q('#asKey')].forEach(i => { i.disabled = !!same; });          // 同じ名前の種を使うときは、CSV 表記とキーは、その種のものになる
+    q('#mOk').disabled = !named || probs.length > 0;
+    q('#mOk').textContent = t(same ? 'as_ok_same' : 'as_ok');
+  };
+  const check = now => {
+    clearTimeout(chkTimer);
+    const me = ++chkSeq;
+    const run = async () => {
+      const row = rowNow();
+      if (!hasName(row)) { last = null; paint(); return; }
+      try { const r = await api('/api/species/check', { row }); if (me !== chkSeq) return; last = r; } catch (e) { if (me !== chkSeq) return; last = null; }
+      paint();
+    };
+    if (now) return run();
+    paint();
+    chkTimer = setTimeout(run, 180);
+  };
   const ok = async () => {
-    const row = { name_ja: ja ? q('#asJa').value.trim() : '', name_en: q('#asEn').value.trim(), name_sci: q('#asSci').value.trim(), csv_label: q('#asCsv').value.trim(), key: q('#asKey').value.trim(), rank: '種', enabled: 1 };
-    if (!row.name_ja && !row.name_en && !row.name_sci) { toast(t('as_need_name'), 'error'); return; }
+    await check(true);                                   // 打ってすぐ Enter を押したときも、いまの値で確かめてから
+    if (!q('#asCsv')) return;
+    const row = rowNow();
+    if (!hasName(row)) { toast(t('as_need_name'), 'error'); (q('#asJa') || q('#asEn')).focus(); return; }
+    if (last && last.problems.length) { const f = last.problems[0].field; (f === 'key' ? q('#asKey') : q('#asCsv')).focus(); return; }
     try {
       const r = await api('/api/species/add', row);
       const existed = (S.species.species || []).some(s => s.code === r.added.code);
@@ -305,10 +384,14 @@ function speciesManualDialog(opts) {
         return;
       }
       speciesAfterRegister(opts, existed ? '' : t('sr_added').replace('{n}', 1));
-    } catch (e) { toast(e.message, 'error'); }
+    } catch (e) { toast(e.message, 'error'); check(true); }
   };
   q('#mOk').onclick = ok;
-  m.querySelectorAll('input').forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ok(); } }));
+  m.querySelectorAll('input').forEach(i => {
+    i.addEventListener('input', () => check(false));
+    i.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); ok(); } });      // 日本語入力の確定の Enter では登録しない
+  });
+  paint();
   (q('#asJa') || q('#asEn')).focus();
 }
 

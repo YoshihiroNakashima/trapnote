@@ -98,6 +98,13 @@ def write_list_csv(project, out_dir: str, pairs: list[tuple]) -> dict:
             js.setdefault(j["item_id"], []).append(dict(j))
         for v in db.q(f"SELECT judgement_id, value FROM field_values WHERE item_id IN ({qs}) AND field_key='count' AND judgement_id IS NOT NULL AND seq=0", part):
             cnt[v["judgement_id"]] = v["value"] or ""
+    # 個体数は、判定の欄に出ている値（fields.species_values: 値がなければ既定値の 1。動物なし・有効範囲は空）
+    from .fields import NO_SPECIES_FIELDS
+    cdef = next((x for x in project.fields.fields if x["key"] == "count" and x["scope"] == "species" and not x.get("repeat")), None)
+    cdflt = str((cdef or {}).get("default") or "")
+
+    def count_of(j: dict) -> str:
+        return "" if j["species"] in NO_SPECIES_FIELDS else (cnt.get(j["id"]) or cdflt)
     n = 0
     for iid, src, dst_rel in pairs:
         rel = src.get("rel_path") or ""
@@ -108,7 +115,7 @@ def write_list_csv(project, out_dir: str, pairs: list[tuple]) -> dict:
                          (it or src).get("season") or "", (it or src).get("station") or "",
                          ((it or {}).get("datetime_corrected") or (it or src).get("datetime") or ""),
                          ";".join(sp.get(j["species"], {}).get("csv_label") or j["species"] for j in jl),
-                         ";".join(cnt.get(j["id"], "") for j in jl) if any(cnt.get(j["id"]) for j in jl) else "",
+                         ";".join(count_of(j) for j in jl) if any(count_of(j) for j in jl) else "",
                          (it or {}).get("status") or ""]
         n += 1
     os.makedirs(out_dir, exist_ok=True)

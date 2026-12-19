@@ -1,7 +1,7 @@
 'use strict';
 /* 再生（video 要素）。AVI などはサーバーが再生用 MP4 を作るので、できるまで待つ。速さ 0.5 / 1 / 2 / 4、コマ送り、ループ */
 
-const P = { fps: 25, duration: 0, pollTimer: null, seeking: false, boxes: [], boxTimes: [], boxItem: null, raf: null, ready: null, openDone: null };
+const P = { fps: 25, duration: 0, pollTimer: null, seeking: false, boxes: [], boxTimes: [], boxItem: null, raf: null, barRaf: null, ready: null, openDone: null };
 
 /* いま使っている再生器: <video>（MP4 など）か、MJPEG の AVI をそのまま描く AviPlayer（avi.js。<video> と同じ顔） */
 function player() { return (P.avi && P.avi.active) ? P.avi : $('#player'); }
@@ -198,15 +198,31 @@ function renderVideoBar() {
   $('#vbPlay').textContent = (has && !v.paused) ? '❚❚' : '▶';
   $('#vbPlay').disabled = !has; $('#vbSlider').disabled = !has;
   ['vbHome', 'vbBack', 'vbFwd', 'vbBack10', 'vbFwd10'].forEach(id => { $('#' + id).disabled = !has; });
-  if (has) {
-    const cur = v.currentTime || 0, dur = v.duration || P.duration || 0;
-    if (!P.seeking) $('#vbSlider').value = dur ? Math.round(1000 * cur / dur) : 0;
-    const frame = P.fps ? Math.round(cur * P.fps) : 0;
-    $('#vbInfo').textContent = `${fmtSec(cur)} / ${fmtSec(dur)}`;
-    $('#vbPos').textContent = P.fps ? `f${frame}` : '';
-  } else { $('#vbInfo').textContent = '0.00 / 0.00'; $('#vbPos').textContent = ''; }
+  if (has) renderBarPos(v);
+  else { setText($('#vbInfo'), '0.00 / 0.00'); setText($('#vbPos'), ''); }
   document.querySelectorAll('button.spd').forEach(b => b.classList.toggle('active', parseFloat(b.dataset.v) === (S.settings.play_speed || 1)));
   $('#vbLoop').checked = !!S.settings.loop;
+}
+
+/* 進み具合の棒のつまみ・時刻・フレーム番号を、いまの再生位置にする。つまみを押している間（P.seeking）は、つまみには触らない（指の下から動かさない） */
+function setText(el, s) { if (el.textContent !== s) el.textContent = s; }
+function renderBarPos(v) {
+  const cur = v.currentTime || 0, dur = v.duration || P.duration || 0, sl = $('#vbSlider');
+  if (P.seeking && !sl.matches(':active')) P.seeking = false;      // 念のため: 離したことを取りこぼしても、押されていなければ、押している扱いをやめる（つまみが止まったままにならない）
+  if (!P.seeking) { const pos = String(dur ? Math.round(1000 * cur / dur) : 0); if (sl.value !== pos) sl.value = pos; }
+  setText($('#vbInfo'), `${fmtSec(cur)} / ${fmtSec(dur)}`);
+  setText($('#vbPos'), P.fps ? `f${Math.round(cur * P.fps)}` : '');
+}
+/* 再生中は、画面の書き換えのたびに、つまみと時刻を進める。<video> の timeupdate は 1 秒に 4 回ほどしか来ないので、それだけだと、つまみが飛び飛びに動く */
+function barLoop() {
+  cancelAnimationFrame(P.barRaf); P.barRaf = null;
+  const step = () => {
+    const v = player();
+    if (v.classList.contains('hidden') || !v.src || v.paused || v.ended) { P.barRaf = null; return; }
+    renderBarPos(v);
+    P.barRaf = requestAnimationFrame(step);
+  };
+  P.barRaf = requestAnimationFrame(step);
 }
 
 function togglePlay() {
@@ -357,6 +373,7 @@ function wirePlayer() {
     el.addEventListener('durationchange', () => { P.duration = el.duration || P.duration; renderVideoBar(); });
     ['timeupdate', 'seeked', 'loadedmetadata', 'pause', 'ended'].forEach(ev => el.addEventListener(ev, drawBoxes));
     el.addEventListener('play', boxLoop);
+    el.addEventListener('play', barLoop);
   }
   $('#mjpeg').addEventListener('click', togglePlay);
   $('#photo').addEventListener('load', drawBoxes);
@@ -367,8 +384,30 @@ function wirePlayer() {
   $('#vbEnhance').addEventListener('change', () => { S.settings.enhance = parseInt($('#vbEnhance').value, 10) || 0; applyEnhance(); api('/api/settings', { enhance: S.settings.enhance }).catch(() => {}); });
   $('#vbBoxes').addEventListener('change', () => { S.settings.show_boxes = $('#vbBoxes').checked; drawBoxes(); boxLoop(); api('/api/settings', { show_boxes: S.settings.show_boxes }).catch(() => {}); });
   v.addEventListener('click', togglePlay);
-  sl.addEventListener('input', () => { P.seeking = true; const pl = player(); const dur = pl.duration || P.duration || 0; if (dur) { pl.currentTime = dur * sl.value / 1000; $('#vbInfo').textContent = `${fmtSec(pl.currentTime)} / ${fmtSec(dur)}`; } });
-  sl.addEventListener('change', () => { P.seeking = false; });
+  /* 進み具合の棒（つまみ）を手で動かす。
+     動かしたら、その位置で止める: つまみを押した時点で再生を止め、離しても再生を再開しない（続きを見るには、再生のボタンか Space）。
+     P.seeking（つまみを押している間。その間は、再生の側からつまみを動かさない）は、押した・離したで決める。
+     以前は input で立てて change で下ろしていた。つまみを少し動かして元の位置で離すと、値が変わっていないので change が出ず、P.seeking が立ったままになり、
+     再生していても、つまみが動かなくなっていた（つまみを押すだけで手が少しぶれると、これになる） */
+  const hasMedia = pl => !pl.classList.contains('hidden') && !!pl.src;
+  const seekStart = () => { const pl = player(); P.seeking = true; if (hasMedia(pl) && !pl.paused) pl.pause(); };
+  const seekEnd = () => {
+    if (!P.seeking) return;
+    P.seeking = false;
+    if (document.activeElement === sl) sl.blur();      // フォーカスが棒に残ると、Space や ← → が棒に取られて、画面の操作に届かない
+    renderVideoBar();
+  };
+  sl.addEventListener('pointerdown', seekStart);
+  sl.addEventListener('input', () => {
+    const pl = player();
+    if (!hasMedia(pl)) return;
+    if (!pl.paused) pl.pause();                          // キーで動かしたときも、その位置で止める
+    const dur = pl.duration || P.duration || 0;
+    if (dur) { pl.currentTime = dur * sl.value / 1000; setText($('#vbInfo'), `${fmtSec(dur * sl.value / 1000)} / ${fmtSec(dur)}`); }
+  });
+  ['pointerup', 'pointercancel', 'change', 'blur'].forEach(ev => sl.addEventListener(ev, seekEnd));
+  window.addEventListener('pointerup', seekEnd);         // 棒の外で離したとき
+  window.addEventListener('blur', seekEnd);              // 押したまま、ほかの窓へ移ったとき
   document.querySelectorAll('button.spd').forEach(b => { b.onclick = () => setSpeed(parseFloat(b.dataset.v)); });
   $('#vbLoop').addEventListener('change', () => { S.settings.loop = $('#vbLoop').checked; v.loop = S.settings.loop; if (P.avi) P.avi.loop = S.settings.loop; api('/api/settings', { loop: S.settings.loop }).catch(() => {}); });
   // 再生バーの選択・チェック・スライダーは、変えたらフォーカスを外す（残っていると → ↓ などのキーが選択肢を動かし、画面の操作に届かない。

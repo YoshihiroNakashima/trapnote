@@ -30,8 +30,35 @@ SORTS = {
 
 
 # ---------- 絞り込み ----------
+def ext_list(v) -> list[str]:
+    """一覧に出す拡張子（絞り込みの ext。"avi,mp4" か、その並び）を、小文字・点なし・英数字だけ・重なりなしの並びにする。空なら []（どの拡張子も出す）"""
+    parts = v.split(",") if isinstance(v, str) else (v or [])
+    out: list[str] = []
+    for x in parts:
+        e = re.sub(r"[^a-z0-9]", "", str(x).strip().lower().lstrip("."))[:10]
+        if e and e not in out:
+            out.append(e)
+    return out
+
+
+def ext_counts(db: Database) -> list[dict]:
+    """プロジェクトにある拡張子と、その数（一覧の「表示する拡張子」の品書き）。[dict(ext = 小文字・点なし, kind = video / image, n)]。動画が先、数の多い順。
+    名前の終わりの 7 文字でまとめて数える（数十万件でも、表を 1 回なめるだけ）"""
+    acc: dict[tuple, int] = {}
+    for r in db.q("SELECT lower(substr(name, -7)) AS tail, kind, COUNT(*) AS n FROM items WHERE missing=0 GROUP BY tail, kind"):
+        tail = r["tail"] or ""
+        ext = tail.rsplit(".", 1)[1] if "." in tail else ""
+        key = (ext, r["kind"] or "video")
+        acc[key] = acc.get(key, 0) + int(r["n"])
+    rows = [dict(ext=e, kind=k, n=n) for (e, k), n in acc.items() if e]
+    return sorted(rows, key=lambda x: (x["kind"] != "video", -x["n"], x["ext"]))
+
+
 def build_where(f: dict) -> tuple[str, list]:
     w, p = ["1=1"], []
+    exts = ext_list(f.get("ext"))                    # 一覧に出す拡張子（名前の終わりで見る。LIKE は英字の大文字小文字を区別しない）
+    if exts:
+        w.append("(" + " OR ".join(["items.name LIKE ?"] * len(exts)) + ")"); p += ["%." + e for e in exts]
     if f.get("station"):
         w.append("items.station = ?"); p.append(f["station"])
     if f.get("season"):
@@ -420,13 +447,14 @@ def save(db: Database, item_id: int, payload: dict, by: str) -> dict:
     if "empty" in codes and len(codes) > 1:
         codes = [c for c in codes if c != "empty"]
     prev_by_code = {j["species"]: j for j in before.get("judgements", [])}
+    from .fields import NO_SPECIES_FIELDS          # 「動物なし」「有効範囲」には、種の行ごとの項目（個体数など）を保存しない（判定の欄にも出ない）
     js = []
     for c in codes:
         prev = prev_by_code.get(c)
         js.append(dict(species=c, confidence=(prev or {}).get("confidence"),
                        origin="manual", model=(prev or {}).get("model"),
                        created_at=now_iso(), created_by=by,
-                       fields=(payload.get("species_fields") or {}).get(c) or {}))
+                       fields={} if c in NO_SPECIES_FIELDS else ((payload.get("species_fields") or {}).get(c) or {})))
     state = dict(status=status, verified_by=by if status == "verified" else None, verified_at=now_iso() if status == "verified" else None,
                  note=(payload.get("note") or "").strip(), assignee=payload.get("assignee", before.get("assignee")),
                  flag=None if status == "verified" else before.get("flag"), judgements=js, fields=payload.get("fields") or {})

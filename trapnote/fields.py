@@ -32,6 +32,30 @@ DEFAULT_FIELDS = [
 ]
 
 
+# 種の行ごとの項目（個体数・性別など）を持たない固定項目。判定の欄（static/judge.js の renderFieldsPanel）も、この 2 つには項目を出さない
+NO_SPECIES_FIELDS = ("empty", "area")
+
+
+def species_values(defs: list[dict], stored: dict | None, species: str | None) -> dict:
+    """種の行 1 つぶんの、書き出す値（項目のキー → {seq: 値}）。判定の欄に出ている値と同じにする（CSV・Timelapse・Camtrap DP・ファイルの書き出しで使う）。
+      defs = 種の行ごとの項目の定義、stored = その行に保存されている値（項目のキー → {seq: 値}）、species = その行の種のコード
+      - 「動物なし」「有効範囲」の行には、項目の値はない（保存されていても出さない。以前の版は、手で「動物なし」を選ぶと、個体数 1 を見えないまま保存していた）
+      - 値が保存されていない項目は、既定値（個体数なら 1）。＋ で増やす項目（repeat）に既定値はない
+    以前は、保存されている値だけを書いていた。自動判定をそのまま確定した対象（一括確定も）は、画面には既定値の 1 が出ているのに保存されていないので、
+    CSV の count が空になっていた（高度な検索は、前から「値のない行は既定値」として当てている。search._field_term）"""
+    if species in NO_SPECIES_FIELDS:
+        return {}
+    stored = stored or {}
+    out: dict = {}
+    for x in defs:
+        vals = stored.get(x["key"])
+        if vals and any((v or "") != "" for v in vals.values()):
+            out[x["key"]] = vals
+        elif not x.get("repeat") and str(x.get("default") or "") != "":
+            out[x["key"]] = {0: str(x["default"])}
+    return out
+
+
 def _norm(f: dict, i: int) -> dict:
     key = re.sub(r"[^A-Za-z0-9_]+", "_", str(f.get("key") or f.get("label_en") or f.get("label_ja") or f"field{i}").strip()).strip("_") or f"field{i}"
     t = f.get("type") if f.get("type") in TYPES else "text"

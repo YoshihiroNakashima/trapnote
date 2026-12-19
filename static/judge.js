@@ -97,15 +97,24 @@ function toggleSpecies(code) {
     if (code === 'empty') S.sel = [];                 // 動物なしはほかと一緒に付けない
     else S.sel = S.sel.filter(c => c !== 'empty');
     S.sel.push(code);
-    if (!S.spFields[code]) S.spFields[code] = defaultSpFields();
+    if (!S.spFields[code]) S.spFields[code] = SP_NO_FIELDS.includes(code) ? {} : defaultSpFields();
   }
   S.dirty = true;
   renderSpeciesPanel(); renderFieldsPanel();
 }
+const SP_NO_FIELDS = ['empty', 'area'];        // 種の行ごとの項目（個体数など）を持たない固定項目（サーバーの fields.NO_SPECIES_FIELDS と同じ）
 function defaultSpFields() {
   const out = {};
   (S.fields.fields || []).filter(f => f.scope === 'species' && !f.repeat && f.default).forEach(f => { out[f.key] = [f.default]; });
   return out;
+}
+/* 確定するときに送る、種 code の項目の値 = 判定の欄に出ている値。まだ値のない項目（自動判定をそのまま確定するとき、など）は、欄に出ている既定値（個体数なら 1）を入れる。
+   以前は、欄には 1 が出ているのに保存されず、CSV の count が空になっていた（種を付け直すと保存されていた）。人が消した値（空にした欄）は、空のまま。「動物なし」「有効範囲」には、項目の値はない */
+function spFieldsForSave(code) {
+  if (SP_NO_FIELDS.includes(code)) return {};
+  const store = Object.assign({}, S.spFields[code] || {}), d = defaultSpFields();
+  Object.keys(d).forEach(k => { if (store[k] === undefined) store[k] = d[k]; });
+  return cleanFields(store);
 }
 
 // ---- 追加項目 ----
@@ -188,7 +197,7 @@ function renderFieldsPanel() {
   const host = $('#spFields');
   host.innerHTML = '';
   const addBtn = scope => `<button type="button" class="small right addf" data-scope="${scope}" title="${esc(t('fd_add_tip'))}">${esc(t('fd_add_short'))}</button>`;
-  S.sel.filter(c => !['empty', 'area'].includes(c)).forEach(code => {
+  S.sel.filter(c => !SP_NO_FIELDS.includes(c)).forEach(code => {
     const store = S.spFields[code] = S.spFields[code] || {};
     const div = document.createElement('div'); div.className = 'box spf';
     const simple = spF.filter(f => !f.repeat);
@@ -237,7 +246,7 @@ async function confirmAndNext() {
   if (S.picked.size) return confirmSelection();          // 選択中: 同じ判定を選択した全部に付ける
   S.busy = true;
   try {
-    const spf = {}; S.sel.forEach(c => { spf[c] = cleanFields(S.spFields[c]); });
+    const spf = {}; S.sel.forEach(c => { spf[c] = spFieldsForSave(c); });
     const body = { species: S.sel, fields: cleanFields(S.itemFields), species_fields: spf, note: $('#noteInput').value };
     if (CROPS.data && CROPS.id === S.cur.id && CROPS.sel != null) body.anchor_k = CROPS.sel;      // 確定したときに選んでいた枠 = この動画の学習フレーム
     const res = await api(`/api/items/${S.cur.id}/save`, body);
@@ -263,7 +272,7 @@ async function confirmSelection() {
   if (!await confirmModal(t('sel_judge_title'), `<div>${ids.length} ${t('items')}: ${esc(S.sel.map(c => spLabel(c)).join(', '))}</div><div class="note">${esc(t('sel_judge_help'))}</div>`, t('confirm'))) return;
   S.busy = true;
   try {
-    const spf = {}; S.sel.forEach(c => { spf[c] = cleanFields(S.spFields[c]); });
+    const spf = {}; S.sel.forEach(c => { spf[c] = spFieldsForSave(c); });
     const r = await api('/api/items/bulk', { ids, action: 'judge', payload: { species: S.sel, fields: cleanFields(S.itemFields), species_fields: spf, note: $('#noteInput').value } });
     toast(`${r.n} ${t('sel_judged')}`);
     S.busy = false;

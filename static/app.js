@@ -18,8 +18,11 @@ function qs(obj) { return Object.entries(obj).filter(([k, v]) => v !== undefined
 
 const S = {
   snap: null, settings: {}, project: null, facets: null, species: { species: [], fixed: [] }, fields: { fields: [] },
-  filter: { station: '', season: '', status: '', species: '', species_src: '', assignee: '', text: '', folder_prefix: '', favorite: '', det: '', flag: '', agree: '', exclude: '', boxes: '' }, sort: 'station', desc: false,
-  picked: new Set(), selAnchor: -1,   // 一覧の複数選択（id の集合）と Shift の起点（並びの位置）
+  filter: { station: '', season: '', status: '', species: '', species_src: '', assignee: '', text: '', folder_prefix: '', favorite: '', det: '', flag: '', agree: '', exclude: '', boxes: '', ext: '' }, sort: 'station', desc: false,
+  // 一覧の複数選択: picked = 選んだ対象の id、selAnchor = 範囲の起点（並びの位置。Ctrl+クリックした行。なければ、いま開いている行）、selFocus = 範囲のもう一方の端（Shift+↑↓ で動かす）、
+  // selBase = 起点を決めたときに選んであった id（Ctrl+Shift+クリックは、これに範囲を足す）、selSeq = 選択の操作の通し番号（遅れて届いた id の並びで、新しい操作を上書きしない）、
+  // idCache = いまの一覧の id の並び（一覧を読み直すまで覚えておく。Shift+クリックのたびにサーバーへ聞かない）
+  picked: new Set(), selAnchor: -1, selFocus: -1, selBase: null, selSeq: 0, idCache: { token: -1, promise: null, ids: null },
   treeOpen: {},
   total: 0, pages: new Map(), pageLoading: new Map(), listToken: 0,
   cur: null, curIndex: -1, detail: null, busy: false, overlayTimer: null, playToken: 0,
@@ -158,6 +161,7 @@ function renderFilters() {
   $('#fBatch').classList.toggle('hidden', !bt.length);
   fillSelect($('#fStatus'), [['', t('all_status')], ['new', t('st_new')], ['auto', t('st_auto')], ['verified', t('st_verified')], ['unverified', t('st_unverified')]], S.filter.status);
   renderSpeciesFilter(f.species_counts || {});
+  renderExtFilter();
   const asg = f.assignees || [];
   $('#fAssignee').classList.toggle('hidden', !asg.length);
   fillSelect($('#fAssignee'), [['', t('all_assignees')]].concat(asg.map(a => [a, a])), S.filter.assignee);
@@ -313,6 +317,49 @@ function renderSpeciesFilter(sc) {
   };
   pop.querySelector('#fspClear').onclick = e => { e.preventDefault(); e.stopPropagation(); pop.querySelectorAll('input[data-sp]').forEach(c => { c.checked = false; }); pop.querySelector('input[name="fspKind"][value=""]').checked = true; apply(); };
 }
+// ---------- 表示する拡張子（一覧に出すファイルの種類。AVI だけ、MP4 と JPG だけ、など） ----------
+// S.filter.ext: ''（全部）/ 'avi,mp4'（出す拡張子。小文字）。あとからいつでも変えられる。フォルダの選択と同じ扱い: 「絞り込み中 ✕」では外れず、プロジェクトごとに覚える。
+// 品書きは、開いたときにサーバーへ聞く（/api/items/exts。プロジェクトにある拡張子と数）
+function extFilterList() { return String(S.filter.ext || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean); }
+function extFilterText() { return extFilterList().map(e => e.toUpperCase()).join('・'); }
+function renderExtFilter() {
+  const btn = $('#fExt'); if (!btn) return;
+  const on = extFilterList().length > 0;
+  btn.textContent = (on ? extFilterText() : t('ext_all')) + ' ▾';
+  btn.classList.toggle('active', on);
+}
+function setExtFilter(exts) {
+  S.filter.ext = (exts || []).join(',');
+  renderExtFilter(); saveUi();
+  return reloadList().catch(e => toast(e.message, 'error'));
+}
+async function openExtFilter() {
+  const pop = $('#fExtPop');
+  pop.innerHTML = `<div class="info">${esc(t('loading'))}</div>`;
+  pop.classList.remove('hidden');
+  let rows;
+  try { rows = (await api('/api/items/exts')).exts || []; } catch (e) { pop.innerHTML = `<div class="sp-warn">${esc(e.message)}</div>`; return; }
+  const cur = extFilterList();
+  cur.forEach(e => { if (!rows.some(r => r.ext === e)) rows.push({ ext: e, kind: '', n: 0 }); });      // 前に選んだが、いまは 1 本もない拡張子
+  const kinds = new Set(rows.filter(r => r.n).map(r => r.kind));
+  const kindName = k => (k === 'video' ? t('adv_kind_video') : k === 'image' ? t('adv_kind_image') : '');
+  pop.innerHTML = `<div class="msel-head"><b>${esc(t('ext_title'))}</b></div>
+    <div class="msel-mode"><button type="button" class="small" data-pick="all">${esc(t('ext_pick_all'))}</button>${kinds.size > 1 ? `<button type="button" class="small" data-pick="video">${esc(t('ext_pick_video'))}</button><button type="button" class="small" data-pick="image">${esc(t('ext_pick_image'))}</button>` : ''}</div>
+    <div class="msel-grid ext-grid">${rows.map(r => `<label class="chk"><input type="checkbox" data-ext="${esc(r.ext)}" data-kind="${esc(r.kind)}" ${!cur.length || cur.includes(r.ext) ? 'checked' : ''}> <b>${esc(r.ext.toUpperCase())}</b> <span class="info">${esc(kindName(r.kind))} ${r.n}</span></label>`).join('') || `<span class="info">${esc(t('empty_none'))}</span>`}</div>
+    <div class="info ext-help">${esc(t('ext_help'))}</div>`;
+  const boxes = () => [...pop.querySelectorAll('input[data-ext]')];
+  const apply = () => { const on = boxes().filter(c => c.checked).map(c => c.dataset.ext); setExtFilter(on.length === boxes().length ? [] : on); };
+  boxes().forEach(c => { c.onchange = () => {
+    if (!boxes().some(x => x.checked)) { c.checked = true; toast(t('ext_need_one')); return; }      // 1 つも出さない、にはしない
+    apply();
+  }; });
+  pop.querySelectorAll('button[data-pick]').forEach(b => { b.onclick = e => {
+    e.preventDefault(); e.stopPropagation();
+    const k = b.dataset.pick;
+    boxes().forEach(c => { c.checked = k === 'all' || c.dataset.kind === k; });
+    apply();
+  }; });
+}
 function activeFilterNames() {
   const f = S.filter, out = [];
   if (f.station) out.push(`${t('filter_station')}: ${f.station}`);
@@ -410,11 +457,14 @@ function renderWindow(force) {
   if (!VLIST.wired) {
     VLIST.wired = true;
     ul.addEventListener('scroll', () => { if (!VLIST.ticking) { VLIST.ticking = true; requestAnimationFrame(() => { VLIST.ticking = false; renderWindow(); }); } });
+    // Shift・Ctrl を押しながら行を押したときに、ブラウザが文字を選択しない（前に押した所からここまで、ほかの欄の文字まで青くなる）ように、押した時点で止める
+    ul.addEventListener('mousedown', e => { if (e.button === 0 && (e.shiftKey || e.ctrlKey || e.metaKey) && e.target.closest('li.item')) e.preventDefault(); });
     ul.addEventListener('click', e => {
       const li = e.target.closest('li.item'); if (!li || !li.dataset.id) return;
       const id = parseInt(li.dataset.id), i = parseInt(li.dataset.i);
-      if (e.shiftKey) { e.preventDefault(); selectRange(i); return; }
-      if (e.ctrlKey || e.metaKey) { e.preventDefault(); toggleSelect(id, i); return; }
+      const mod = e.ctrlKey || e.metaKey;
+      if (e.shiftKey) { e.preventDefault(); selectRange(i, mod); return; }       // 起点からここまで（Ctrl も押していれば、前の選択に足す）
+      if (mod) { e.preventDefault(); toggleSelect(id, i); return; }              // 1 本ずつ足す・外す
       if (S.picked.size) clearSelection(true);
       openItem(id, i);
     });
@@ -422,7 +472,7 @@ function renderWindow(force) {
       const li = e.target.closest('li.item'); if (!li || !li.dataset.id) return;
       e.preventDefault();
       const id = parseInt(li.dataset.id), i = parseInt(li.dataset.i);
-      if (!S.picked.has(id)) { clearSelection(false); S.picked.add(id); S.selAnchor = i; renderSelection(); }
+      if (!S.picked.has(id)) { clearSelection(false); S.picked.add(id); S.selAnchor = i; S.selFocus = i; S.selBase = new Set(S.picked); selChanged(); }
       showCtxMenu(e.clientX, e.clientY, id, i);
     });
     window.addEventListener('resize', () => renderWindow(true));
@@ -440,9 +490,12 @@ function renderWindow(force) {
     const active = activeFilterNames();
     const cross = S.project.kind === 'cross';
     const allN = ((S.facets || {}).counts || {}); const total = (allN.new || 0) + (allN.auto || 0) + (allN.verified || 0);
-    ul.innerHTML = `<li class="empty">${active.length ? `${esc(t('empty_filtered'))}<div class="info">${esc(active.join(' · '))}</div><button type="button" class="small" id="emptyClear">${esc(t('empty_clear'))}</button>`
-      : (cross && !total ? `${esc(t('empty_cross'))}<button type="button" class="small" id="emptyCross">${esc(t('cross'))}</button>` : esc(t('empty_none')))}</li>`;
+    const extOn = extFilterList().length > 0 && total > 0;       // 「表示する拡張子」で絞っている（絞り込みの解除では外れないので、ここで外せるようにする）
+    const extHtml = extOn ? `<div class="empty-ext">${esc(t('ext_empty').replace('{v}', extFilterText()))}<button type="button" class="small" id="emptyExt">${esc(t('ext_show_all'))}</button></div>` : '';
+    ul.innerHTML = `<li class="empty">${active.length ? `${esc(t('empty_filtered'))}<div class="info">${esc(active.join(' · '))}</div><button type="button" class="small" id="emptyClear">${esc(t('empty_clear'))}</button>${extHtml}`
+      : (extOn ? extHtml : (cross && !total ? `${esc(t('empty_cross'))}<button type="button" class="small" id="emptyCross">${esc(t('cross'))}</button>` : esc(t('empty_none'))))}</li>`;
     const b = ul.querySelector('#emptyClear'); if (b) b.onclick = clearFilters;
+    const x = ul.querySelector('#emptyExt'); if (x) x.onclick = () => setExtFilter([]);
     const c = ul.querySelector('#emptyCross'); if (c) c.onclick = () => crossDialog();
   }
 }
@@ -465,33 +518,95 @@ function patchRow(row) {   // 保存したあとに一覧の行だけ直す（�
   renderWindow(true);
 }
 
-// ---------- 一覧の複数選択（Ctrl+A / Shift+クリック / Ctrl+クリック）と、まとめて印・削除 ----------
-function clearSelection(redraw) { if (!S.picked.size && S.selAnchor < 0) return; S.picked.clear(); S.selAnchor = -1; if (redraw) { renderSelection(); renderWindow(true); } else renderSelection(); }
-function toggleSelect(id, i) {
-  if (S.picked.has(id)) S.picked.delete(id); else S.picked.add(id);
-  S.selAnchor = i; renderSelection(); renderWindow(true);
+// ---------- 一覧の複数選択と、まとめて印・削除 ----------
+// 操作（ファイルの一覧と同じ）:
+//   クリック              その行を開く（選択は解除）
+//   Ctrl+クリック         1 本ずつ足す・外す。押した行が、次の範囲の起点になる（選び始めるときは、いま開いている行も選択に入る）
+//   Shift+クリック        起点（前に Ctrl+クリックした行。なければ、いま開いている行）から、押した行までを選ぶ。押し直すと、範囲はその行までに変わる（伸びも縮みもする）
+//   Ctrl+Shift+クリック   前の選択を残して、範囲を足す
+//   Shift+↑ / Shift+↓    範囲を 1 行ずつ伸ばす・縮める
+//   Ctrl+A                いまの一覧（絞り込みに当てはまる全部）を選ぶ。Esc で解除
+// 以前の Shift+クリックは、押すたびに全部の id をサーバーに聞いていたので遅く、範囲は足されるだけで縮められなかった。行を押すと、ブラウザの文字の選択も付いていた。
+// いまは、読み込んである行にはすぐに印を付け、id の並びは一覧を読み直すまで覚えておく。印の付け外しでは、行を作り直さない（サムネイルがちらつかない）
+function dropNativeSelection() { try { const sel = window.getSelection(); if (sel && !sel.isCollapsed) sel.removeAllRanges(); } catch (e) { /* そのまま */ } }
+function paintSelection() { document.querySelectorAll('#itemList li.item[data-id]').forEach(li => li.classList.toggle('selected', S.picked.has(parseInt(li.dataset.id)))); }
+function selChanged() { renderSelection(); paintSelection(); }
+function clearSelection(redraw) {
+  if (!S.picked.size && S.selAnchor < 0) return;
+  S.picked.clear(); S.selAnchor = -1; S.selFocus = -1; S.selBase = null; S.selSeq++;
+  renderSelection(); if (redraw) paintSelection();
 }
-async function selectRange(i) {   // Shift+クリック: 起点（なければいま開いている対象）から i まで。並びの id はサーバーに聞く（読み込んでいないページもあるため）
+/* いまの一覧（絞り込み・並べ方）の id を、並びの順に。fresh = 覚えているものを使わずに聞き直す */
+function listIds(fresh) {
+  const token = S.listToken;
+  if (!fresh && S.idCache.token === token && S.idCache.promise) return S.idCache.promise;
+  const c = { token, ids: null, promise: null };
+  c.promise = api(`/api/items/ids?${listQuery()}`).then(r => { c.ids = r.ids || []; return c.ids; });
+  c.promise.catch(() => { if (S.idCache === c) S.idCache = { token: -1, promise: null, ids: null }; });
+  S.idCache = c;
+  return c.promise;
+}
+async function currentIds() { return listIds(true); }
+function toggleSelect(id, i) {
+  dropNativeSelection();
+  // 選び始め: いま開いている行（一覧に見えているもの）も選択に入れる。確定・★ などは開いている対象にも付くので、見た目と中身を合わせる
+  if (!S.picked.size && S.cur && S.cur.id !== id && S.curIndex >= 0 && (rowAt(S.curIndex) || {}).id === S.cur.id) S.picked.add(S.cur.id);
+  if (S.picked.has(id)) S.picked.delete(id); else S.picked.add(id);
+  S.selAnchor = i; S.selFocus = i; S.selBase = new Set(S.picked); S.selSeq++;
+  selChanged();
+}
+/* 起点から i までを選ぶ。add = 起点を決めたときの選択（selBase）に足す（Ctrl+Shift）。そうでなければ、範囲だけにする */
+function selectRange(i, add) {
+  dropNativeSelection();
   const a = S.selAnchor >= 0 ? S.selAnchor : (S.curIndex >= 0 ? S.curIndex : i);
+  S.selAnchor = a;
   const lo = Math.min(a, i), hi = Math.max(a, i);
-  try {
-    const ids = await currentIds();
-    for (let k = lo; k <= hi && k < ids.length; k++) S.picked.add(ids[k]);
-    if (S.selAnchor < 0) S.selAnchor = a;
-    renderSelection(); renderWindow(true);
-  } catch (e) { toast(e.message, 'error'); }
+  const base = add ? new Set(S.selBase || []) : new Set();
+  const seq = ++S.selSeq, token = S.listToken;
+  const have = S.idCache.token === token ? S.idCache.ids : null;
+  let whole = true;                          // 範囲の行が、全部読み込んであるか
+  const apply = ids => {
+    const next = new Set(base);
+    for (let k = lo; k <= hi; k++) {
+      const id = ids ? ids[k] : (rowAt(k) || {}).id;
+      if (id != null) next.add(id); else if (!ids) whole = false;
+    }
+    S.picked = next; S.selFocus = i;
+    selChanged();
+  };
+  apply(have);                               // すぐに印を付ける（読み込んである行、または覚えている並びで）
+  if (have || whole) return;
+  listIds().then(ids => { if (seq === S.selSeq && token === S.listToken) apply(ids); }).catch(e => toast(e.message, 'error'));      // 読み込んでいない行は、並びが届いてから
+}
+/* Shift+↑ / Shift+↓: 範囲の端を 1 行動かす */
+function extendSelection(step) {
+  if (!S.total) return;
+  const a = S.selAnchor >= 0 ? S.selAnchor : S.curIndex;
+  if (a < 0) return;
+  const from = S.selFocus >= 0 ? S.selFocus : a;
+  const to = Math.max(0, Math.min(S.total - 1, from + step));
+  selectRange(to, false);
+  const ul = $('#itemList'), top = to * VLIST.height;
+  if (top < ul.scrollTop) ul.scrollTop = top; else if (top + VLIST.height > ul.scrollTop + ul.clientHeight) ul.scrollTop = top + VLIST.height - ul.clientHeight;
 }
 async function selectAll() {
   if (!S.project || !S.total) return;
-  try { const ids = await currentIds(); S.picked = new Set(ids); if (S.selAnchor < 0) S.selAnchor = 0; renderSelection(); renderWindow(true); } catch (e) { toast(e.message, 'error'); }
+  dropNativeSelection();
+  const seq = ++S.selSeq, token = S.listToken;
+  const set = ids => { S.picked = new Set(ids); S.selBase = new Set(ids); if (S.selAnchor < 0) S.selAnchor = S.curIndex >= 0 ? S.curIndex : 0; S.selFocus = -1; selChanged(); };
+  const loaded = []; for (const [, page] of S.pages) page.forEach(r => { if (r) loaded.push(r.id); });
+  set(loaded);                               // 読み込んである行には、すぐに印を付ける
+  try {
+    const ids = await listIds(true);          // 全部の id は、聞き直す（一覧を読み込んだあとに増えた動画も入るように）
+    if (seq === S.selSeq && token === S.listToken) set(ids);
+  } catch (e) { toast(e.message, 'error'); }
 }
-async function currentIds() { const r = await api(`/api/items/ids?${listQuery()}`); return r.ids || []; }
 function renderSelection() {
   renderSelectionNote();
   const bar = $('#selBar'); if (!bar) return;
   const n = S.picked.size;
   bar.classList.toggle('hidden', !n);
-  if (n) { $('#selInfo').textContent = `${n} ${t('sel_n')}`; $('#selInfo').title = t('sel_help'); }
+  if (n) { $('#selInfo').textContent = `${n} ${t('sel_n')}`; bar.title = t('sel_help'); }
   const sb = $('#selBar'); if (sb && sb.dataset.wired) return;
   sb.dataset.wired = '1';
   $('#selFav').onclick = () => bulkAction('favorite');
@@ -777,10 +892,16 @@ function wire() {
   ['fStation', 'fSeason', 'fBatch', 'fStatus', 'fAssignee'].forEach(id => {
     $('#' + id).addEventListener('change', () => { S.filter[id.slice(1).toLowerCase()] = $('#' + id).value; saveUi(); reloadList(); });
   });
-  $('#fSpecies').onclick = e => { e.stopPropagation(); $('#fSpeciesPop').classList.toggle('hidden'); };
-  $('#fSpeciesPop').onclick = e => e.stopPropagation();
-  document.addEventListener('click', () => $('#fSpeciesPop').classList.add('hidden'));
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#fSpeciesPop').classList.contains('hidden')) { $('#fSpeciesPop').classList.add('hidden'); e.stopPropagation(); } }, true);
+  // 絞り込みの品書き（種、表示する拡張子）: ボタンで開け閉め。外を押すか Esc で閉じる。片方を開けたら、もう片方は閉じる
+  const pops = ['#fSpeciesPop', '#fExtPop'];
+  const closePops = except => pops.forEach(sel => { if (sel !== except) $(sel).classList.add('hidden'); });
+  $('#fSpecies').onclick = e => { e.stopPropagation(); closePops('#fSpeciesPop'); $('#fSpeciesPop').classList.toggle('hidden'); };
+  $('#fExt').onclick = e => { e.stopPropagation(); closePops('#fExtPop'); if ($('#fExtPop').classList.contains('hidden')) { if (S.project) openExtFilter(); } else $('#fExtPop').classList.add('hidden'); };
+  pops.forEach(sel => { $(sel).onclick = e => e.stopPropagation(); });
+  document.addEventListener('click', () => closePops());
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && pops.some(sel => !$(sel).classList.contains('hidden'))) { closePops(); e.stopPropagation(); } }, true);
+  // 絞り込みの欄で選んだあと、フォーカスを欄に残さない（残ると、Space・矢印・Ctrl+A などのキーが欄に取られて、再生や一覧の選択に届かない）
+  document.querySelectorAll('.list-tools select, .list-tools input[type=checkbox]').forEach(el => el.addEventListener('change', () => el.blur()));
   $('#fFav').addEventListener('change', () => { S.filter.favorite = $('#fFav').checked ? '1' : ''; saveUi(); reloadList(); });
   $('#fDet').addEventListener('change', () => { const v = $('#fDet').value; S.filter.flag = v === 'low' ? 'low' : ''; S.filter.exclude = v === 'excl' ? '1' : ''; S.filter.boxes = v.startsWith('box:') ? v.slice(4) : ''; S.filter.agree = v.startsWith('cmp:') ? v.slice(4) : ''; S.filter.det = (v === 'low' || v === 'excl' || v.startsWith('cmp:') || v.startsWith('box:')) ? '' : v; saveUi(); reloadList(); });
   let textTimer = null;
@@ -804,14 +925,28 @@ function wire() {
   wireJudge();
 }
 function inInput(e) { const tg = e.target; return tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA' || tg.tagName === 'SELECT' || tg.isContentEditable); }
+/* 文字を打つ欄か（Ctrl+A で、その欄の文字を全部選ぶのが正しい所）。チェック・つまみ・選ぶ欄（select）・ボタンは違う */
+function isTextEntry(el) {
+  if (!el || !el.tagName) return false;
+  if (el.tagName === 'TEXTAREA' || el.isContentEditable) return true;
+  return el.tagName === 'INPUT' && !['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'file', 'color', 'image'].includes(String(el.type || 'text').toLowerCase());
+}
 function onKey(e) {
+  const key0 = e.key || '';
+  // Ctrl+A: 文字を打つ欄の中では、その欄の文字（ブラウザのまま）。それ以外では、一覧の全選択。ブラウザの「すべて選択」（画面じゅうの文字が青くなる）は、どこでもさせない。
+  // 以前は、絞り込みの欄（select）やチェックにフォーカスが残っていると、一覧は選ばれずに、画面じゅうの文字が選択されていた
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && key0.toLowerCase() === 'a' && !isTextEntry(e.target)) {
+    e.preventDefault();
+    if (!modalOpen() && !e.shiftKey) { if (inInput(e) && e.target.blur) e.target.blur(); selectAll(); }
+    return;
+  }
   if (modalOpen()) { if (e.key === 'Escape') { closeModal(); e.preventDefault(); } return; }
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && inInput(e)) { e.preventDefault(); confirmAndNext(); return; }
   if (inInput(e)) { if (e.key === 'Escape') e.target.blur(); return; }
   const k = e.key;
   if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'z') { e.preventDefault(); undoLast(); return; }
-  if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'a') { e.preventDefault(); selectAll(); return; }
   if (k === 'Escape' && S.picked.size) { e.preventDefault(); clearSelection(true); return; }
+  if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && (k === 'ArrowUp' || k === 'ArrowDown')) { e.preventDefault(); extendSelection(k === 'ArrowDown' ? 1 : -1); return; }      // 一覧の選択を 1 行伸ばす・縮める
   if (k === 'Delete' && S.picked.size) { e.preventDefault(); deleteItems([...S.picked]); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (k === ' ') { e.preventDefault(); togglePlay(); return; }

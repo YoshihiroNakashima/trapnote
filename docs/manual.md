@@ -263,7 +263,9 @@ Each species has three kinds of name, one for each purpose.
 |---|---|
 | Name | Shown on the screen: the English name on the English screen, the Japanese name on the Japanese screen (or the other one, then the scientific name, when it is missing) |
 | Scientific name | Links the species to Auto ID (SpeciesNet) and to Camtrap DP exports |
-| CSV label | The value written to the Species column of the exported CSV. Using the same labels as your existing CSV files makes the records easier to combine later |
+| CSV label | The value written to the Species column of the exported CSV. Using the same labels as your existing CSV files makes the records easier to combine later. When left empty, it is made from the name (the English name, otherwise the scientific name, otherwise the Japanese name) |
+
+The CSV label and the key must be different for each species (their headings carry a "unique" mark). If you enter a value that another species already has, the box turns red with the reason, and the species cannot be registered or saved until it is changed. With "Enter one species", one name (English, Japanese or scientific) is enough to register.
 
 The "Auto ID" column of the table shows whether Auto ID can assign the species.
 
@@ -307,6 +309,8 @@ Click a video in the list to play it. Check the judgement in the right-hand pane
 - **No animal in the video**: press N (Empty) and then Enter. Use H for a person, V for a vehicle and U (Unknown) when the species cannot be told. A (Area) is the item for videos taken to check a camera's detection area.
 - **Confirmed by mistake**: Ctrl+Z undoes the last confirmation. To fix it later, open the video and set the judgement again, or click "Clear".
 
+The bar under the video shows the progress of playback. Moving the round knob (or clicking on the bar) jumps to that position and pauses the video. Press Space or the play button to continue.
+
 Setting the keys that choose species:
 
 1. Click "Keys…" in the right-hand panel.
@@ -344,7 +348,7 @@ The CSV has **one row per video and species**. A video showing two species gives
 | Note, Favorite | Note and favourite mark |
 | AutoJudgement, Agree | The AI judgement and how it compares with the human judgement (match, partial, mismatch) |
 | Flag, DetAnimal, DetPerson, DetVehicle, DetMaxConf | The "Check" flag (low) and a summary of the detections |
-| Columns of extra fields | Fields you added yourself, such as group size ([6.1](#61-adding-fields-such-as-group-size-or-behaviour)) |
+| Columns of extra fields | Fields you added yourself, such as group size ([6.1](#61-adding-fields-such-as-group-size-or-behaviour)). A field with no value entered gets the default shown on the screen (1 for the count). Rows of Empty and Area are left empty |
 
 To export in Camtrap DP or YOLO format, see [chapter 9](#9-exporting-in-other-formats).
 
@@ -361,6 +365,7 @@ The controls above the list narrow down which videos are shown.
 | Station, survey round | Show only the videos of that station or survey round |
 | Status | Filter by Unprocessed, unverified (with a judgement) or Verified |
 | Species | Filter by species, based on either the human judgement or the AI judgement |
+| Extensions | Choose which file extensions are listed (only AVI, only MP4 and JPG, and so on). There are also "Videos only" and "Still images only" buttons |
 | Detection | Check, disagrees with the AI, agrees with the AI, no animal detected, number of boxes and more |
 | Search name / note | Find videos by text in the file name or the note |
 | Sorting | Station and date, date, name, status, confidence and more |
@@ -370,9 +375,21 @@ Filters work independently of the folder selected in the tree, and they are kept
 
 "Advanced search" opens a separate window for detailed conditions (several stations or species to include or exclude, time of day, video length, recorded fields). Frequently used conditions can be saved.
 
+The choice of extensions is not cleared by "Filters on n ✕" (like the folder selected in the tree). To change it, use the extensions control again. It can be changed at any time, and no file is removed.
+
 ### 5.2 Selecting several videos
 
-- Ctrl+A selects everything in the current list. Shift+click selects a range, and Ctrl+click adds videos one by one. Esc clears the selection.
+Selection works as in a file manager.
+
+| Action | What is selected |
+|---|---|
+| Ctrl+click | Adds or removes the clicked video. When you start a selection, the video that is open is included |
+| Shift+click | From the starting row (the row you last Ctrl+clicked, or the open video) to the clicked row. Shift+clicking another row changes the range to end there |
+| Ctrl+Shift+click | Adds a range and keeps the earlier selection |
+| Shift+↑ / Shift+↓ | Extends or shrinks the range by one row |
+| Ctrl+A | Everything in the current list (all videos matching the filters) |
+| Esc, or a plain click on a row | Clears the selection |
+
 - While videos are selected, the right-hand panel acts on all of them. For example, choosing a species and clicking "Confirm and next" gives all selected videos the same judgement.
 - The bar that appears above the list lets you mark the selected videos as favourites, delete them, and more. The same actions are available from the right-click menu.
 
@@ -584,7 +601,7 @@ Good to know:
 |---|---|
 | Judgement index (`TrapNote/judgements.csv`) | The judgements of all videos, always written to the same place. Useful for reading into R and similar tools |
 | Detection boxes (MegaDetector JSON) | The detection boxes in MegaDetector's standard JSON, readable by Timelapse2 and other tools |
-| Timelapse2 (.tdb and .ddb) | A Timelapse2 template and data file, so that the work can continue in Timelapse2 |
+| Timelapse2 (.tdb and .ddb) | A Timelapse2 template and data file, so that the work can continue in Timelapse2. The count is 0 for videos judged Empty or Area and for videos without a judgement |
 
 ### 9.4 Reproducibility script
 
@@ -732,6 +749,7 @@ The `data` folder inside the install folder (`C:\TrapNote`) holds the app-wide s
 | ↑ / ↓ | Go to the frame of the previous / next box in "Training boxes" |
 | F | Favourite |
 | Ctrl+A | Select everything in the list |
+| Shift+↑ / Shift+↓ | Extend / shrink the selection in the list by one row ([5.2](#52-selecting-several-videos)) |
 | Delete | Delete the selected videos (read the warning in [12.2](#122-deleting)) |
 | Esc | Close a window or clear the selection |
 
@@ -762,7 +780,7 @@ If you start one edition while another is running, the running one is stopped an
 | Running the installer shows "Windows protected your PC" | Click "More info" and then "Run anyway" (the installer is not signed) |
 | Installation fails part way | See `install.log` in the install folder. If an existing Python environment seems to be the cause, tick "Do not reuse an existing Python environment (trapnote); create it in a private Miniforge" in the installer and try again |
 | On a Mac, `conda env create` stops with "No matching distribution found for torch" | The Mac has an Intel processor. TrapNote needs an Apple silicon Mac (M1 or later), because current versions of PyTorch are not distributed for Intel Macs |
-| The list is empty | Click "Filters on n ✕" next to the count to clear the filters. Also check that a different folder is not selected in the folder tree |
+| The list is empty | Click "Filters on n ✕" next to the count to clear the filters. Also check that a different folder is not selected in the folder tree, and that the extensions control is not limited to extensions you do not have |
 | Added videos do not appear in the list | Click "Rescan" |
 | The "Auto ID" window says "torch / megadetector / speciesnet are not installed" | The parts that run the AI are missing. Run the installer again |
 | The models cannot be downloaded | The first Auto ID needs an internet connection (the models come from GitHub and Kaggle). Check that your organisation's network does not block them |

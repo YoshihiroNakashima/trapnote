@@ -93,6 +93,34 @@ def is_bird_label(key: str) -> bool:
     return False
 
 
+_LABEL_SEP = r"[\s,;:\"'/\\|，；：、]+"       # CSV 表記に入れない文字: 空白と、CSV の区切り・種の区切り（;）・パスの区切りに使う記号
+
+
+def auto_label(row: dict) -> str:
+    """CSV 表記の欄を空にしたときに付ける名前。
+      英名（英数字だけを残す: Sika Deer → SikaDeer）→ 学名（語の頭を大文字にしてつなぐ: Apodemus speciosus → ApodemusSpeciosus）
+      → 和名（空白と区切りの記号を除いて、そのまま: アカネズミ）→ 英数字のない英名・学名も同じようにそのまま。どれからも作れなければ ''
+    以前は英名からしか作らず、和名だけの種はどれも「sp」になっていた（2 種めが「同じ CSV 表記の種がもうある」とみなされて、登録できなかった）"""
+    val = lambda k: str(row.get(k) or "").strip()   # noqa: E731
+    en = re.sub(r"[^A-Za-z0-9]+", "", val("name_en"))
+    if en:
+        return en
+    sci = "".join(w[:1].upper() + w[1:] for w in re.split(r"[^A-Za-z0-9]+", val("name_sci")) if w)
+    if sci:
+        return sci
+    for k in ("name_ja", "name_en", "name_sci"):
+        v = re.sub(_LABEL_SEP, "", val(k))
+        if v:
+            return v
+    return ""
+
+
+def _norm_key(v) -> str:
+    """種のキー: 1 文字。英字は大文字（set_keys と同じそろえ方）"""
+    k = str(v or "").strip()[:1]
+    return k.upper() if len(k.upper()) == 1 else k
+
+
 def _norm_row(row: dict) -> dict:
     d = {k: (row.get(k) or "").strip() for k in COLS}
     d["code"] = _code_of(row)
@@ -100,7 +128,7 @@ def _norm_row(row: dict) -> dict:
     d["enabled"] = 0 if str(d["enabled"]).strip().lower() in ("0", "false", "no", "") else 1
     d["key"] = d["key"][:1].upper() if d["key"] else ""
     if not d["csv_label"]:
-        d["csv_label"] = re.sub(r"[^A-Za-z0-9]+", "", d["name_en"]) or d["code"]
+        d["csv_label"] = auto_label(d) or d["code"]
     return d
 
 
@@ -173,13 +201,13 @@ TEMPLATE_HEADS = {"ja": [("name_ja", "和名"), ("name_en", "英名"), ("name_sc
 TEMPLATE_NOTES = {
     "ja": ["# 種リストのひな形です。1 行に 1 種を書いて保存し、TrapNote の「種を登録」→「CSV からまとめて登録」で読み込みます。",
            "# 和名か英名のどちらかは必ず入れます。学名を入れると、自動判定（SpeciesNet）と Camtrap DP 形式の書き出しで使えます。",
-           "# CSV表記 = CSV に書き出すときの種の名前（空なら英名から作ります）。キー = 判定のときに押すキー 1 文字。使う = 1 なら画面に出す、0 なら出さない（空は 1）。",
+           "# CSV表記 = CSV に書き出すときの種の名前（空なら名前から作ります。ほかの種と同じにはできません）。キー = 判定のときに押すキー 1 文字。使う = 1 なら画面に出す、0 なら出さない（空は 1）。",
            "# code は TrapNote が付けた印です。もうある行の code は変えないでください。新しく足す種は、空のままにします。",
            "# 例: ニホンジカ,Sika Deer,Cervus nippon,Deer,2,1,",
            "# 「#」で始まる行は読みません。"],
     "en": ["# Template of the species list. Write one species per row, save, and load it in TrapNote: \"Register species\" > \"Register many from a CSV\".",
            "# name is required. With scientific_name, the species can be used by automatic identification (SpeciesNet) and in Camtrap DP exports.",
-           "# csv_label = name of the species written to exported CSVs (made from name when empty). key = one key pressed while judging. use = 1 to show, 0 to hide (empty means 1).",
+           "# csv_label = name of the species written to exported CSVs (made from name when empty; it cannot be the same as that of another species). key = one key pressed while judging. use = 1 to show, 0 to hide (empty means 1).",
            "# code is a mark given by TrapNote. Do not change the code of existing rows. Leave it empty for species you add.",
            "# Example: Red fox,Vulpes vulpes,RedFox,3,1,",
            "# Rows starting with \"#\" are not read."],
@@ -355,13 +383,20 @@ class SpeciesList:
 
     def update(self, rows: list[dict], taxa=None) -> None:
         """種リストの窓の表をそのまま保存する。学名を入れた・書き換えた行は、自動判定の対応（speciesnet の列）を学名から付ける
-        （人が speciesnet の列を書き換えた行と、前の学名から自動で付く値でなかった行は、そのまま）。名前が 1 つもない行は捨てる"""
+        （人が speciesnet の列を書き換えた行と、前の学名から自動で付く値でなかった行は、そのまま）。名前が 1 つもない行は捨てる。
+        CSV 表記かキーが、ほかの種・固定項目と重なっていれば、何も変えずに ValueError（check_rows。画面は、保存の前に同じ確かめをして、重なった欄を赤くする）。
+        CSV 表記が空の行には、名前から作った表記を、ほかと重ならないように付ける"""
+        rows = [r for r in rows if any(str(r.get(k) or "").strip() for k in NAME_COLS)]
+        chk = self.check_rows(rows)
+        errs = [p for p in chk["problems"] if p["level"] == "error"]
+        if errs:
+            more = len({p["i"] for p in errs}) - 1
+            raise ValueError(errs[0]["msg"] + (T(f"（ほかに {more} 行）", f" (and {more} more rows)") if more > 0 else ""))
         old = {r["code"]: r for r in self.rows}
         out, seen = [], set()
-        for r in rows:
-            if not any(str(r.get(k) or "").strip() for k in NAME_COLS):
-                continue
+        for r, label in zip(rows, chk["labels"]):
             d = _norm_row({k: str(v) if v is not None else "" for k, v in r.items()})
+            d["csv_label"] = label
             if d["code"] in seen or d["code"] in FIXED_CODES:
                 continue
             o = old.get(d["code"]) if str(r.get("code") or "").strip() else None
@@ -377,20 +412,155 @@ class SpeciesList:
         self.rows = out
         save_csv(self.path, self.rows)
 
-    def _find(self, d: dict) -> dict | None:
-        """同じ種とみなす行: code が同じ → 学名・英名・和名・CSV 表記のどれかが同じ（大文字小文字は見ない）"""
+    def _find(self, d: dict, by_label: bool = True) -> dict | None:
+        """同じ種とみなす行: code が同じ → 学名・英名・和名・CSV 表記のどれかが同じ（大文字小文字は見ない）。
+        d には、人が入れた値だけを渡す（名前から作った CSV 表記を入れて比べない）。by_label = False なら、CSV 表記では比べない"""
         c = (d.get("code") or "").strip().lower()
         if c:
             for r in self.rows:
                 if r["code"] == c:
                     return r
-        for k in ("name_sci", "name_en", "name_ja", "csv_label"):
+        for k in ("name_sci", "name_en", "name_ja") + (("csv_label",) if by_label else ()):
             v = (d.get(k) or "").strip().lower()
             if v:
                 for r in self.rows:
                     if (r.get(k) or "").strip().lower() == v:
                         return r
         return None
+
+    # ---- 重なりの確かめ（CSV 表記とキーは、種ごとに違うものにする） ----
+    @staticmethod
+    def _row_name(r: dict) -> str:
+        return next((str(r.get(k)).strip() for k in ("name_ja", "name_en", "name_sci", "code") if str(r.get(k) or "").strip()), "")
+
+    @staticmethod
+    def _key_problem(k: str) -> str | None:
+        """キー k を種に付けられない理由（付けられるなら None）: 再生などに使うキー、固定項目のキー"""
+        if not k:
+            return None
+        if k in KEYS_RESERVED:
+            return T(f"「{k}」は、再生・コマ送り・再生の速さに使うキーなので、種には付けられません", f"\"{k}\" is used for playback, frame stepping and the playback speed, so it cannot be given to a species")
+        for f in FIXED:
+            if f.get("key") and f["key"].upper() == k:
+                return T(f"「{k}」は固定項目「{f['name_ja']}」のキーです", f"\"{k}\" is the key of the fixed item \"{f['name_en']}\"")
+        return None
+
+    @staticmethod
+    def _fixed_label(label: str) -> dict | None:
+        low = label.strip().lower()
+        return next((f for f in FIXED if f["csv_label"].lower() == low), None)
+
+    def check_rows(self, rows: list[dict]) -> dict:
+        """種リストの表（保存する前の行）を確かめる。何も変えない。
+        返り値 dict(problems = [dict(i = 行の番号, field = csv_label / key / name_ja / name_en, level = error（保存できない）/ warn, msg)],
+                    labels = 行ごとの、保存すると書かれる CSV 表記（欄が空なら名前から作り、ほかと重ならないように 2、3… を付ける）, auto = 行ごとの、欄が空だったか)"""
+        low = lambda v: str(v or "").strip().lower()   # noqa: E731
+        name = self._row_name
+        problems: list[dict] = []
+        typed = [str(r.get("csv_label") or "").strip() for r in rows]
+        # CSV 表記: 入れた表記どうし、固定項目の表記との重なり
+        by_label: dict[str, list[int]] = {}
+        for i, v in enumerate(typed):
+            if v:
+                by_label.setdefault(v.lower(), []).append(i)
+        for i, v in enumerate(typed):
+            if not v:
+                continue
+            fx = self._fixed_label(v)
+            if fx:
+                problems.append(dict(i=i, field="csv_label", level="error",
+                                     msg=T(f"CSV 表記「{v}」は、固定項目「{fx['name_ja']}」が使っています。別の表記にしてください", f"The CSV label \"{v}\" is used by the fixed item \"{fx['name_en']}\". Use another label")))
+            others = [j for j in by_label[v.lower()] if j != i]
+            if others:
+                names = [name(rows[j]) for j in others[:3]]
+                who = T("、".join(f"「{n}」" for n in names), ", ".join(f"\"{n}\"" for n in names))
+                problems.append(dict(i=i, field="csv_label", level="error",
+                                     msg=T(f"CSV 表記「{v}」が{who}と同じです。CSV 表記は、種ごとに違うものにしてください", f"The CSV label \"{v}\" is the same as that of {who}. Each species needs its own CSV label")))
+        # 空の欄に付ける表記（入れた表記・固定項目・先に付けた表記と重ならないように）
+        used = {v.lower() for v in typed if v} | {f["csv_label"].lower() for f in FIXED}
+        labels: list[str] = []
+        for r, v in zip(rows, typed):
+            if v:
+                labels.append(v)
+                continue
+            base = auto_label(r) or _code_of(r)
+            label, n = base, 2
+            while label.lower() in used:
+                label = f"{base}{n}"
+                n += 1
+            used.add(label.lower())
+            labels.append(label)
+        # キー
+        keys = [_norm_key(r.get("key")) for r in rows]
+        for i, k in enumerate(keys):
+            if not k:
+                continue
+            why = self._key_problem(k)
+            if why:
+                problems.append(dict(i=i, field="key", level="error", msg=why))
+                continue
+            others = [j for j, o in enumerate(keys) if o == k and j != i]
+            if others:
+                o = name(rows[others[0]])
+                problems.append(dict(i=i, field="key", level="error",
+                                     msg=T(f"キー「{k}」が「{o}」と同じです。キーは、種ごとに違うものにしてください", f"The key \"{k}\" is the same as that of \"{o}\". Each species needs its own key")))
+        # 名前（同じ名前の行が 2 つあると、画面で見分けられない。保存はできる）
+        for col in ("name_ja", "name_en"):
+            seen: dict[str, int] = {}
+            for i, r in enumerate(rows):
+                v = low(r.get(col))
+                if not v:
+                    continue
+                if v in seen:
+                    for j in (seen[v], i):
+                        if not any(p["i"] == j and p["field"] == col for p in problems):
+                            problems.append(dict(i=j, field=col, level="warn",
+                                                 msg=T(f"同じ名前「{str(r.get(col)).strip()}」の行が 2 つあります（画面で見分けられません）", f"Two rows have the same name \"{str(r.get(col)).strip()}\" (they cannot be told apart on the screen)")))
+                else:
+                    seen[v] = i
+        return dict(problems=problems, labels=labels, auto=[not v for v in typed])
+
+    def check_new(self, row: dict, by_label: bool = False) -> dict:
+        """新しく登録しようとしている 1 種（「1 種ずつ入れる」の窓で入れている途中の値）を確かめる。何も変えない。
+        返り値 dict(label = 登録すると書かれる CSV 表記, auto = CSV 表記の欄が空で、名前から作ったか,
+                    same = 同じ名前（和名・英名・学名のどれか）の種がもうあれば、その行（登録すると、新しく作らずにその種を使う）。なければ None,
+                    problems = [dict(field = csv_label / key, msg)]（1 つでもあれば登録できない）)
+        by_label = True なら、入れた CSV 表記が同じ種も「同じ種」とみなす（Timelapse から読むときの当て方。add の strict = False）"""
+        val = lambda k: str(row.get(k) or "").strip()   # noqa: E731
+        name = self._row_name
+        if not any(val(k) for k in NAME_COLS):
+            return dict(label="", auto=not val("csv_label"), same=None, problems=[])
+        same = self._find({k: val(k) for k in ("name_sci", "name_en", "name_ja", "csv_label")}, by_label)
+        if same is not None:
+            return dict(label=same.get("csv_label") or "", auto=False, same=same, problems=[])
+        problems: list[dict] = []
+        typed = val("csv_label")
+        used = {(r.get("csv_label") or "").strip().lower(): r for r in self.rows}
+        if typed:
+            label = typed
+            fx = self._fixed_label(typed)
+            if fx:
+                problems.append(dict(field="csv_label", msg=T(f"CSV 表記「{typed}」は、固定項目「{fx['name_ja']}」が使っています。別の表記にしてください", f"The CSV label \"{typed}\" is used by the fixed item \"{fx['name_en']}\". Use another label")))
+            elif typed.lower() in used:
+                o = name(used[typed.lower()])
+                problems.append(dict(field="csv_label", msg=T(f"CSV 表記「{typed}」は、もう「{o}」が使っています。CSV 表記は、種ごとに違うものにしてください", f"The CSV label \"{typed}\" is already used by \"{o}\". Each species needs its own CSV label")))
+        else:
+            base = auto_label(row) or _code_of(row)
+            taken = set(used) | {f["csv_label"].lower() for f in FIXED}
+            label, n = base, 2
+            while label.lower() in taken:
+                label = f"{base}{n}"
+                n += 1
+        k = _norm_key(row.get("key"))
+        if k:
+            why = self._key_problem(k)
+            holder = next((r for r in self.rows if (r.get("key") or "").upper() == k), None)
+            if why:
+                problems.append(dict(field="key", msg=why))
+            elif holder is not None:
+                problems.append(dict(field="key", msg=T(f"キー「{k}」は、もう「{name(holder)}」が使っています。別のキーにするか、空のままにしてください（あとで「キー設定」で付けられます）",
+                                                         f"The key \"{k}\" is already used by \"{name(holder)}\". Use another key or leave it empty (keys can be set later in \"Key settings\")")))
+        return dict(label=label, auto=not typed, same=None, problems=problems)
 
     def _match(self, d: dict) -> dict | None:
         """まとめて登録するとき（CSV、候補の一覧、既定の一覧）に、行 d と同じ種とみなす行。_find より厳しい（別の項目を 1 つにまとめないため）:
@@ -439,16 +609,21 @@ class SpeciesList:
         d["csv_label"] = label
         return d
 
-    def add(self, row: dict, taxa=None) -> dict:
-        """1 種を登録する（同じ英名・学名・和名・CSV 表記の種があればそれを返す）。taxa = SpeciesNet の種の一覧（taxa.Taxa。あれば、学名から自動判定の対応を決める）"""
-        probe = _norm_row({k: str(v) if v is not None else "" for k, v in row.items()})
-        probe.pop("code", None)
-        r = self._find(probe)
+    def add(self, row: dict, taxa=None, strict: bool = False) -> dict:
+        """1 種を登録する。同じ学名・英名・和名の種がもうあれば、新しく作らずにそれを返す（「使う」でなければ「使う」にする）。
+        taxa = SpeciesNet の種の一覧（taxa.Taxa。あれば、学名から自動判定の対応を決める）。
+        同じかどうかは、人が入れた値だけで比べる。以前は、名前から作った CSV 表記でも比べていたので、和名だけの種は 2 種めから「同じ種」になって登録できなかった。
+        strict = False（Timelapse から読むとき）: 入れた CSV 表記が同じ種も、同じ種とみなして返す。
+        strict = True（画面の「1 種ずつ入れる」）: 入れた CSV 表記かキーが、ほかの種・固定項目と重なっていれば ValueError（何も変えない）"""
+        chk = self.check_new(row, by_label=not strict)
+        r = chk["same"]
         if r is not None:
             if not r["enabled"]:
                 r["enabled"] = 1
                 save_csv(self.path, self.rows)
             return r
+        if strict and chk["problems"]:
+            raise ValueError(chk["problems"][0]["msg"])
         d = self._new_row(row, taxa)
         d["enabled"] = 1
         self.rows.append(d)
