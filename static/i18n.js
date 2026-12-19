@@ -477,6 +477,8 @@ let LANG = (typeof window !== 'undefined' && (window.TN_LANG === 'ja' || window.
 function t(key) { const d = I18N[LANG] || I18N.ja; return d[key] !== undefined ? d[key] : (I18N.ja[key] !== undefined ? I18N.ja[key] : key); }
 // かっこ書き（日本語の画面では全角、英語の画面では半角。表の外で文をつなぐ所で使う。確認事項 171 回目）
 function paren(s) { return LANG === 'ja' ? `（${s}）` : ` (${s})`; }
+// 文の中の {名前} を差し替える（tf('fd_key_dup', { name: '個体数' })）
+function tf(key, vars) { let s = t(key); Object.entries(vars || {}).forEach(([k, v]) => { s = s.split('{' + k + '}').join(String(v)); }); return s; }
 function applyLang() {
   document.documentElement.lang = LANG;
   document.querySelectorAll('[data-t]').forEach(el => {

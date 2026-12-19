@@ -25,6 +25,7 @@
     <button id="btnDetect" class="not-lite" data-t="detect" data-title="detect_tip">自動判定</button>
     <button id="btnAgree" class="not-lite" data-t="ag_title" data-title="ag_tip">一致率</button>
     <button id="btnTrain" class="not-lite" data-t="train" data-title="train_tip">追加学習</button>
+    <button id="btnStay" data-t="stay_btn" data-title="stay_btn_tip">滞在時間</button>
     <button id="btnArchive" class="hidden" data-t="archive" data-title="archive_tip">保存用の変換</button>
     <button id="btnExport" data-t="export" data-title="export_tip">書き出し</button>
     <button id="btnMerge" data-t="merge" data-title="merge_tip">統合</button>
@@ -82,6 +83,7 @@
       <canvas id="mjpeg" class="hidden"></canvas>
       <img id="photo" class="hidden" alt="">
       <canvas id="overlay"></canvas>
+      <div id="stayChip" class="hidden"></div>
       <div id="viewOverlay" class="hidden"></div>
     </div>
     <div id="videoBar">
@@ -93,7 +95,7 @@
       <button id="vbBack" class="small" data-title="step_back">‹</button>
       <button id="vbFwd" class="small" data-title="step_fwd">›</button>
       <button id="vbFwd10" class="small" data-title="step_fwd10">»</button>
-      <input id="vbSlider" type="range" min="0" max="1000" value="0" step="1">
+      <span id="vbSliderWrap"><input id="vbSlider" type="range" min="0" max="1000" value="0" step="1"><canvas id="stayBand"></canvas></span>
       <span id="vbInfo">0.00 / 0.00</span>
       <span id="vbSpeed" class="vb-opt">
         <button class="small spd" data-v="0.5">½×</button><button class="small spd active" data-v="1">1×</button><button class="small spd" data-v="2">2×</button><button class="small spd" data-v="4">4×</button>
@@ -106,6 +108,10 @@
       <span id="boxTools" class="vb-opt hidden"><select id="beCat" class="small"><option value="animal" data-t="det_animal">動物</option><option value="person" data-t="det_person">人</option><option value="vehicle" data-t="det_vehicle">車</option></select>
         <button id="beDel" class="small" data-t="box_del" data-title="box_del_tip">枠を消す</button><button id="beClear" class="small" data-t="box_clear" data-title="box_clear_tip">このフレームの枠を消す</button><button id="beClearAll" class="small danger-outline" data-t="box_clear_all" data-title="box_clear_all_tip">動画の枠を全部消す</button>
         <button id="beSave" class="small primary" data-t="box_save">保存</button><button id="beCancel" class="small" data-t="cancel">キャンセル</button><span class="info" data-t="box_edit_hint">ドラッグで新しい枠。枠をドラッグで移動、角で大きさ</span></span>
+      <span id="areaTools" class="vb-opt hidden"><b data-t="stay_area">有効範囲</b>
+        <button id="aeRedraw" class="small" data-t="ae_redraw" data-title="ae_redraw_tip">描き直す</button><button id="aeUndo" class="small" data-t="ae_undo" data-title="ae_undo_tip">元に戻す</button><button id="aeRedo" class="small" data-t="ae_redo" data-title="ae_redo_tip">やり直す</button>
+        <button id="aeDel" class="small" data-t="ae_del" data-title="ae_del_tip">頂点を消す</button>
+        <button id="aeDone" class="small primary" data-t="ae_done" data-title="ae_done_tip">終わる <kbd>Esc</kbd></button><span id="aeStatus" class="info"></span></span>
       <span id="vbPos" class="info"></span>
     </div>
   </section>
@@ -125,6 +131,7 @@
         <div id="speciesGrid" class="sp-grid"></div>
         <div id="fixedRow" class="sp-fixed"></div>
       </div>
+      <div id="stayBox" class="box stay hidden"><div class="box-head"><span data-t="stay_title">有効範囲と滞在時間</span></div><div id="stArea"></div><div id="stManual"></div></div>
       <div id="spFields"></div>
       <div id="itemFields" class="box"></div>
       <div id="cropsBox" class="box hidden not-lite"><details id="cropsDet"><summary class="box-head"><span data-t="crops_title">学習に使う枠</span> <span id="cropsCount" class="info"></span>
@@ -141,7 +148,7 @@
       </div>
       <div id="judgeInfo" class="info"></div>
     </div>
-    <details id="keysHelp"><summary data-t="keys">キー操作</summary><div id="keysBody" class="info"></div></details>
+    <details id="keysHelp"><summary data-t="keys">キー操作</summary><div id="keysBody" class="info"></div><div id="keysStay" class="info" data-t="stay_keys"></div></details>
   </aside>
 </main>
 <div id="modalBack" class="hidden"></div>
@@ -149,11 +156,13 @@
 <div id="toast" class="hidden"></div>
 <script src="/static/i18n.js?v=__V__"></script>
 <script src="/static/i18n_public.js?v=__V__"></script>
+<script src="/static/i18n_stay.js?v=__V__"></script>
 <script src="/static/app.js?v=__V__"></script>
 <script src="/static/avi.js?v=__V__"></script>
 <script src="/static/player.js?v=__V__"></script>
 <script src="/static/boxedit.js?v=__V__"></script>
 <script src="/static/judge.js?v=__V__"></script>
+<script src="/static/stay.js?v=__V__"></script>
 <script src="/static/dialogs.js?v=__V__"></script>
 <script src="/static/species.js?v=__V__"></script>
 <script src="/static/cross.js?v=__V__"></script>

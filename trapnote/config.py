@@ -53,6 +53,9 @@ DEFAULTS = {
     "box_mode": "all",              # 枠の表示: all（判定の閾値以上の全部）/ conf（学習に使う信頼度以上）/ train（学習に使う枠だけ）
     "enhance": 0,                   # 暗い動画の補正（0 なし / 1 弱 / 2 中 / 3 強 / 4 最強。画面側のガンマ補正。記録には影響しない）
     "open_mode": "play",            # 動画を開いたとき: play（先頭から自動再生）/ pause（先頭のフレームで停止）/ crop（学習に使う枠の最初のフレームで停止。枠がなければ先頭）
+    "stay_panel": False,            # 右の欄に「有効範囲と滞在時間」を出す（上の「滞在時間」のボタンで切り替える。areacheck から移した機能。確認事項 175 回目）
+    "stay_show_area": True,         # 有効範囲の枠を動画の上に出す（「滞在時間」を出している間）
+    "stay_area_color": "#ff2fd6",   # 有効範囲の輪郭の色（#rrggbb。はじめは赤紫: 落ち葉・草・雪のどれとも紛れにくく、検出枠の緑・橙・青とも違う）
     "keys": {},                     # キー割当の上書き（画面側の既定に対して）
     "recent_projects": [],          # 最近開いたプロジェクトのフォルダ（新しい順、最大 10）
     "input_history": {},            # 入力欄の候補（欄の名前 → 過去に入れた値。× で消せる）
@@ -192,6 +195,10 @@ class Settings:
             d["enhance"] = max(0, min(4, int(d.get("enhance") or 0)))
         except (TypeError, ValueError):
             d["enhance"] = 0
+        d["stay_panel"] = bool(d.get("stay_panel"))
+        d["stay_show_area"] = bool(d.get("stay_show_area", True))
+        c = str(d.get("stay_area_color") or "").strip().lower()
+        d["stay_area_color"] = c if (len(c) == 7 and c[0] == "#" and all(ch in "0123456789abcdef" for ch in c[1:])) else DEFAULTS["stay_area_color"]
         if not isinstance(d.get("keys"), dict):
             d["keys"] = {}
         rp = d.get("recent_projects")

@@ -56,8 +56,33 @@ def species_values(defs: list[dict], stored: dict | None, species: str | None) -
     return out
 
 
+# CSV の決まった列の名前（export.py の BASE_COLS + ITEM_COLS + SP_COLS と、滞在時間の書き出しの列）。追加項目のキーは CSV の列名になるので、これと同じ名前（大文字と小文字の違いだけも）にはしない。
+# 画面（「＋ 項目」の窓、設定 → 追加項目）が、足す前に確かめる。export.py はこのファイルを読み込むので、ここには写しを置く（tests/test_fields_add.py が、食い違いを見張る）
+RESERVED_KEYS = ("Season", "Station", "File", "DateTime", "DateTimeCorrected", "Species",
+                 "Path", "OriginalFile", "Kind", "DateTimeSource", "DateTimeChanged", "TimeOffset_s", "TimeNote", "Duration_s", "Width", "Height", "Status", "Verified", "VerifiedBy", "VerifiedAt",
+                 "Assignee", "Favorite", "Note", "Flag", "DetAnimal", "DetPerson", "DetVehicle", "DetMaxConf", "DetModel", "AutoJudgement", "Agree", "Recheck", "TrainExclude",
+                 "Species_ja", "Species_sci", "Confidence", "Origin", "AutoSpecies", "Seq",
+                 "StayIn_s", "StayOut_s", "StayCensored", "Stay_s", "StayEntries")      # 終わりの 5 つは、滞在時間の列（stay.CSV_COLS）
+
+
+def norm_key(s) -> str:
+    """キーの形にそろえる: 英数字と _ だけ（ほかの文字は _ に）。前後の _ は落とす。画面（static/dialogs.js の fdKey）と同じ決め方"""
+    return re.sub(r"[^A-Za-z0-9_]+", "_", str(s or "").strip()).strip("_")
+
+
+def unique_key(key: str, taken) -> str:
+    """ほかの項目と重ならないキー。taken = もう使っているキーの集まり。重なるときは _2, _3 … を付ける。
+    ここでは、大文字と小文字が違えば別のキーとみなす（Timelapse から取り込んだ項目は、テンプレートの名前をそのままキーにしていて、値もその名前で入っている）。
+    新しく足すときは、画面が、大文字と小文字の違いだけのものも避ける"""
+    k, n = key, 2
+    while k in taken:
+        k = f"{key}_{n}"
+        n += 1
+    return k
+
+
 def _norm(f: dict, i: int) -> dict:
-    key = re.sub(r"[^A-Za-z0-9_]+", "_", str(f.get("key") or f.get("label_en") or f.get("label_ja") or f"field{i}").strip()).strip("_") or f"field{i}"
+    key = norm_key(f.get("key") or f.get("label_en") or f.get("label_ja") or f"field{i}") or f"field{i}"
     t = f.get("type") if f.get("type") in TYPES else "text"
     opts = f.get("options") or []
     if isinstance(opts, str):
@@ -94,8 +119,16 @@ class Fields:
         write_json(self.path, dict(fields=self.fields))
 
     def update(self, fields: list[dict]) -> None:
-        self.fields = [_norm(f, i) for i, f in enumerate(fields)]
-        self._dedupe()
+        """画面から来た項目の並びで置き換える。同じキーが重なったら、後のものに _2, _3 … を付けて残す。
+        以前は、後のものを黙って落としていた（_dedupe）。「＋ 項目」で、もうあるキー（count など）と同じ英語の名前の項目を足すと、
+        「足しました」と出るのに、どこにも出なかった（画面が重なりを避けて付けた終わりの _ を、キーをそろえるときに落としていたため。確認事項 176 回目）"""
+        out, taken = [], set()
+        for i, f in enumerate(fields):
+            n = _norm(f, i)
+            n["key"] = unique_key(n["key"], taken)
+            taken.add(n["key"])
+            out.append(n)
+        self.fields = sorted(out, key=lambda f: f["order"])
         self.save()
 
     def by_key(self) -> dict[str, dict]:
@@ -105,4 +138,4 @@ class Fields:
         return [f for f in self.fields if f["scope"] == scope]
 
     def to_dict(self) -> dict:
-        return dict(fields=self.fields)
+        return dict(fields=self.fields, reserved=list(RESERVED_KEYS))      # reserved = キーに使えない名前（CSV の決まった列）。画面が、足す前に確かめる

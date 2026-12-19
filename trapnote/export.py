@@ -10,6 +10,7 @@ import io
 import json
 import logging
 import os
+import re
 from collections import Counter
 
 from . import media
@@ -112,16 +113,33 @@ def folder_cols(project) -> list[str]:
     return [f"Folder{i + 1}" for i in range(depth)]
 
 
-def export_csv(project, path: str, f: dict, lang: str = "ja", include_unjudged: bool = True) -> dict:
-    """長い形式の CSV。返り値は行数など"""
+def season_tag(project) -> str:
+    """書き出すファイルの名前の前に付ける「<調査回の名前>_」。対象の調査回が 1 つならその名前、いくつもあれば（横断プロジェクトなど）プロジェクトの名前。
+    ファイルの名前に使えない文字と空白は _ にする。名前が決まらなければ ""（何も付けない）"""
+    rows = project.db.q("SELECT DISTINCT season FROM items WHERE season IS NOT NULL AND season != '' LIMIT 2")
+    name = rows[0]["season"] if len(rows) == 1 else (getattr(project, "name", "") or "")
+    name = re.sub(r'[\\/:*?"<>|\s]+', "_", str(name or "")).strip("._")[:60]
+    return f"{name}_" if name else ""
+
+
+def export_csv(project, path: str, f: dict, lang: str = "ja", include_unjudged: bool = True, stay_cols: bool | None = None) -> dict:
+    """長い形式の CSV。返り値は行数など。
+    stay_cols: 滞在時間の列（stay.CSV_COLS: 侵入・退出・打ち切り・滞在・侵入回数）を終わりに足すか。None なら、手動計測が 1 つでもあるプロジェクトで足す
+    （使っていないプロジェクトの CSV は、これまでと同じ列のまま）。種の行ごとに、その種の通過を入れる。通過が 2 つ以上なら ; でつなぐ"""
+    from . import stay as stay_mod
     db = project.db
+    if stay_cols is None:
+        stay_cols = stay_mod.has_any(db)
+    stay_all = stay_mod.load_all(db) if stay_cols else {}
+    scols = list(stay_mod.CSV_COLS) if stay_cols else []
+    sblank = [""] * len(scols)
     fcols = folder_cols(project)
     sp = project.species.by_code()
     fields = project.fields.fields
     item_fields = [x for x in fields if x["scope"] == "item"]
     sp_fields = [x for x in fields if x["scope"] == "species"]
     extra = _pattern_cols(db)
-    header = BASE_COLS + extra + fcols + ITEM_COLS + SP_COLS + [x["key"] for x in item_fields] + [x["key"] for x in sp_fields]
+    header = BASE_COLS + extra + fcols + ITEM_COLS + SP_COLS + [x["key"] for x in item_fields] + [x["key"] for x in sp_fields] + scols
     n_rows = n_items = 0
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     tmp = path + ".tmp"
@@ -147,18 +165,28 @@ def export_csv(project, path: str, f: dict, lang: str = "ja", include_unjudged: 
                      it.get("assignee") or "", int(it.get("favorite") or 0), it.get("note") or "", it.get("flag") or ""] + _det_cols(it) + _auto_cols(it, sp)
             ifv = fv.get((it["id"], None), {})
             ivals = [(_join(ifv.get(x["key"])) or (x.get("default") or "")) for x in item_fields]
+            # 滞在時間: 種ごとに分けて、その種の行に入れる。通過の種になる種が付いていない動画（未判定、動物なしだけ、など）の分は、その動画のはじめの行に入れる
+            sv: dict[str, list] = {}
+            m = stay_all.get(it["id"]) if scols else None
+            if m is not None:
+                codes: list[str] = []
+                for j in js:
+                    if j["species"] not in stay_mod.NOT_MEASURED and j["species"] not in codes:
+                        codes.append(j["species"])
+                sv = {code: stay_mod.csv_values(mine, n) for code, mine, n in stay_mod.split_by_species(m, codes)}
             if not js:
                 if include_unjudged:
-                    w.writerow(base + [""] + ex + icols + ["", "", "", "", ";".join(auto)] + ivals + [""] * len(sp_fields))
+                    w.writerow(base + [""] + ex + icols + ["", "", "", "", ";".join(auto)] + ivals + [""] * len(sp_fields) + (sv.pop("", sblank) if scols else []))
                     n_rows += 1
                 continue
             for j in js:
                 s = sp.get(j["species"], {})
                 sfv = species_values(sp_fields, fv.get((it["id"], j["id"]), {}), j["species"])      # 画面に出ている値（値のない項目は既定値。動物なし・有効範囲は空）
                 svals = [_join(sfv.get(x["key"])) for x in sp_fields]
+                stay_vals = (sv.pop(j["species"], None) or sv.pop("", None) or sblank) if scols else []      # その種の分（1 度だけ）。種のない分（""）は、はじめの行に
                 w.writerow(base + [s.get("csv_label") or j["species"]] + ex + icols +
                            [s.get("name_ja") or "", s.get("name_sci") or "", f"{j['confidence']:.3f}" if j.get("confidence") is not None else "",
-                            j.get("origin") or "", ";".join(auto)] + ivals + svals)
+                            j.get("origin") or "", ";".join(auto)] + ivals + svals + stay_vals)
                 n_rows += 1
     os.replace(tmp, path)
     return dict(path=path, rows=n_rows, items=n_items)

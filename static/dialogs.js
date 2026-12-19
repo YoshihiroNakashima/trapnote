@@ -182,7 +182,8 @@ async function fieldsDialog() {
   const render = () => {
     const m = showModal(`<h3>${esc(t('fd_title'))}</h3><div class="note">${esc(t('fd_help'))}</div>
       <div class="btn-row"><button type="button" class="small" id="fdAdd">${esc(t('fd_add'))}</button></div>
-      <div style="max-height:60vh;overflow:auto"><table class="list"><tr><th>${esc(t('fd_key'))}</th><th>${esc(t('fd_ja'))}</th><th>${esc(t('fd_en'))}</th><th>${esc(t('fd_type'))}</th><th>${esc(t('fd_scope'))}</th><th>${esc(t('fd_repeat'))}</th><th>${esc(t('fd_group'))}</th><th>${esc(t('fd_options'))}</th><th>${esc(t('fd_default'))}</th><th></th></tr>
+      <div class="note"><span class="as-req">*</span> ${esc(t('fd_opts_mark'))}</div><div class="sp-problems hidden" id="fdProblems"></div>
+      <div style="max-height:60vh;overflow:auto"><table class="list fd-table"><tr><th>${esc(t('fd_key'))} ${fdUniqMark()}</th><th>${esc(t('fd_ja'))}</th><th>${esc(t('fd_en'))}</th><th>${esc(t('fd_type'))}</th><th>${esc(t('fd_scope'))}</th><th>${esc(t('fd_repeat'))}</th><th>${esc(t('fd_group'))}</th><th title="${esc(t('fd_opts_mark'))}">${esc(t('fd_options'))} <span class="as-req">*</span></th><th>${esc(t('fd_default'))}</th><th></th></tr>
       ${rows.map((f, i) => `<tr data-i="${i}"><td><input data-k="key" value="${esc(f.key)}" style="width:90px"></td><td><input data-k="label_ja" value="${esc(f.label_ja)}"></td><td><input data-k="label_en" value="${esc(f.label_en)}"></td>
         <td><select data-k="type">${types.map(x => `<option value="${x}" ${f.type === x ? 'selected' : ''}>${esc(t('t_' + x))}</option>`).join('')}</select></td>
         <td><select data-k="scope"><option value="item" ${f.scope === 'item' ? 'selected' : ''}>${esc(t('sc_item'))}</option><option value="species" ${f.scope === 'species' ? 'selected' : ''}>${esc(t('sc_species'))}</option></select></td>
@@ -195,49 +196,162 @@ async function fieldsDialog() {
     m.querySelectorAll('button.up').forEach(b => { b.onclick = () => { read(); const i = parseInt(b.closest('tr').dataset.i); if (i > 0) { [rows[i - 1], rows[i]] = [rows[i], rows[i - 1]]; render(); } }; });
     m.querySelector('#fdAdd').onclick = () => { read(); rows.push({ key: '', label_ja: '', label_en: '', type: 'text', scope: 'species', repeat: false, group: '', options: [], default: '' }); render(); };
     m.querySelector('#mCancel').onclick = closeModal;
-    m.querySelector('#mOk').onclick = async () => { read(); try { S.fields = await api('/api/fields', { fields: rows.map((f, i) => Object.assign({}, f, { order: i })) }); closeModal(); if (S.cur) renderFieldsPanel(); } catch (e) { toast(e.message, 'error'); } };
+    /* 確かめ: キーの重なり（大文字と小文字の違いだけも）と、CSV の決まった列と同じキー、選択肢のない「選択肢」「複数選択」。当たる欄を赤くして、上に理由を出し、保存させない。
+       以前は、キーが重なった行を、保存のときにサーバーが黙って落としていた */
+    const validate = () => {
+      const trs = [...m.querySelectorAll('tr[data-i]')], seen = new Map(), msgs = [];
+      const reserved = new Map(((S.fields && S.fields.reserved) || []).map(k => [String(k).toLowerCase(), k]));
+      const dup = new Set(), res = new Set(), noOpt = new Set();
+      trs.forEach(tr => {
+        const g = k => tr.querySelector(`[data-k="${k}"]`);
+        const key = fdKey(g('key').value.trim() || g('label_en').value.trim() || g('label_ja').value.trim()), lk = key.toLowerCase();
+        let badKey = false;
+        if (lk && reserved.has(lk)) { badKey = true; res.add(reserved.get(lk)); }
+        if (lk && seen.has(lk)) { badKey = true; dup.add(key); seen.get(lk).classList.add('bad'); }
+        if (lk && !seen.has(lk)) seen.set(lk, g('key'));
+        g('key').classList.toggle('bad', badKey);
+        const need = ['select', 'multiselect'].includes(g('type').value) && !fdOptions(g('options').value).length;
+        g('options').classList.toggle('bad', need);
+        if (need) noOpt.add(g('label_ja').value.trim() || g('label_en').value.trim() || key);
+      });
+      if (dup.size) msgs.push(tf('fd_tbl_dup', { k: [...dup].join(', ') }));
+      if (res.size) msgs.push(tf('fd_tbl_reserved', { k: [...res].join(', ') }));
+      if (noOpt.size) msgs.push(tf('fd_tbl_opts', { k: [...noOpt].join(', ') }));
+      const box = m.querySelector('#fdProblems');
+      box.classList.toggle('hidden', !msgs.length); box.innerHTML = msgs.map(x => `<div>${esc(x)}</div>`).join('');
+      m.querySelector('#mOk').disabled = msgs.length > 0;
+      return !msgs.length;
+    };
+    m.querySelectorAll('tr[data-i] [data-k]').forEach(el => { el.addEventListener('input', validate); el.addEventListener('change', validate); });
+    validate();
+    m.querySelector('#mOk').onclick = async () => { read(); if (!validate()) return; try { S.fields = await api('/api/fields', { fields: rows.map((f, i) => Object.assign({}, f, { order: i })) }); closeModal(); if (S.cur) renderFieldsPanel(); } catch (e) { toast(e.message, 'error'); } };
   };
   render();
 }
 
-/* 右の欄の「＋ 項目」: 項目を 1 つその場で足す（細かい編集は 設定 → 追加項目） */
+/* 追加項目のキー（CSV の列名になる）の決め方。サーバー（trapnote/fields.py の norm_key）と同じ: 英数字と _ だけ、前後の _ は落とす */
+function fdKey(v) { return String(v || '').normalize('NFKD').replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, ''); }
+function fdOptions(text) { return String(text || '').split(/[,、，\n]/).map(x => x.trim()).filter(Boolean); }
+/* もう使っているキー（小文字）→ 何が使っているか。ほかの項目のキーと、CSV の決まった列の名前（S.fields.reserved）。新しいキーは、大文字と小文字の違いだけのものも避ける */
+function fdTaken(fields) {
+  const m = new Map();
+  ((S.fields && S.fields.reserved) || []).forEach(k => m.set(String(k).toLowerCase(), { reserved: k }));
+  (fields || []).forEach(f => { if (f && f.key) m.set(String(f.key).toLowerCase(), { field: f }); });
+  return m;
+}
+function fdUniqueKey(base, taken) { let k = base, n = 2; while (taken.has(k.toLowerCase())) k = `${base}_${n++}`; return k; }
+function fdUniqMark() { return `<span class="sp-uniq" title="${esc(t('fd_uniq_tip'))}">${esc(t('sp_uniq'))}</span>`; }
+/* 足したばかりの項目を、右の欄で目立たせる（どこに出たかが分かるように。少しのあいだ色を付け、見える所まで動かす） */
+function fdFlash(key) {
+  const el = [...document.querySelectorAll('#itemFields [data-f], #spFields [data-f]')].find(x => x.dataset.f === key);
+  if (!el) return false;
+  const row = el.closest('.fld') || el.closest('.repwrap') || el;
+  row.classList.add('fld-new');
+  try { row.scrollIntoView({ block: 'nearest' }); } catch (e) { /* 動かせなくてもよい */ }
+  setTimeout(() => row.classList.remove('fld-new'), 4000);
+  return true;
+}
+
+/* 右の欄の「＋ 項目」: 項目を 1 つその場で足す（細かい編集は 設定 → 追加項目）。
+   入れなければならない欄は、「必須」の印と色で見分けられるようにし、足りないものを「足す」のボタンの横に出す（足りない間は、ボタンを押せない）。確認事項 176 回目に作り直した。
+   以前は、(1) 型のはじめが「選択肢」で、選択肢を入れなくても足せた（何も選べない欄ができた）、(2) もうあるキーと同じ英語の名前（Count など）で足すと、
+   「足しました」と出るのに、サーバーが重なりとして落としていて、どこにも出なかった */
 async function addFieldDialog(scope) {
-  const types = ['select', 'multiselect', 'check', 'number', 'text', 'time'];
-  const m = showModal(`<h3>${esc(t('fd_add'))}</h3><div class="note">${esc(t('fd_add_help'))}</div>
-    <div class="form-row"><label>${esc(t('fd_ja'))}</label><input type="text" id="afJa" spellcheck="false"></div>
-    <div class="form-row"><label>${esc(t('fd_en'))}</label><input type="text" id="afEn" spellcheck="false" placeholder="${esc(t('fd_optional'))}"></div>
-    <div class="form-row"><label>${esc(t('fd_key'))}</label><input type="text" id="afKey" spellcheck="false" style="width:160px" placeholder="${esc(t('fd_key_auto'))}"></div>
-    <div class="form-row"><label>${esc(t('fd_type'))}</label><select id="afType">${types.map(x => `<option value="${x}">${esc(t('t_' + x))}</option>`).join('')}</select></div>
-    <div class="form-row" id="afOptRow"><label>${esc(t('fd_options'))}</label><input type="text" id="afOpts" spellcheck="false" placeholder="${esc(t('fd_options_ph'))}"></div>
-    <div class="form-row"><label>${esc(t('fd_scope'))}</label><select id="afScope"><option value="species">${esc(t('sc_species'))}</option><option value="item">${esc(t('sc_item'))}</option></select></div>
-    <div class="form-row"><label>${esc(t('fd_default'))}</label><input type="text" id="afDef" spellcheck="false" style="width:160px"></div>
-    <div class="form-row"><label>${esc(t('fd_repeat'))}</label><label class="chk"><input type="checkbox" id="afRepeat"> ${esc(t('fd_repeat_l'))}</label></div>
-    <div class="modal-actions"><button id="mCancel">${esc(t('cancel'))}</button><button id="mOk" class="primary">${esc(t('fd_add_ok'))}</button></div>`);
+  const types = ['text', 'number', 'select', 'multiselect', 'check', 'time'];
+  const m = showModal(`<div class="sp-wrap fd-add"><h3>${esc(t('fd_add'))}</h3><div class="note">${esc(t('fd_add_help'))}</div>
+    <fieldset class="as-group"><legend>${esc(t('fd_sec_name'))} <span class="as-req">${esc(t('fd_req_one'))}</span></legend>
+      <div class="form-row"><label for="afJa">${esc(t('fd_ja'))}</label><input type="text" id="afJa" spellcheck="false"></div>
+      <div class="form-row"><label for="afEn">${esc(t('fd_en'))}</label><input type="text" id="afEn" spellcheck="false"><div class="help">${esc(t('fd_en_help'))}</div></div>
+    </fieldset>
+    <fieldset class="as-group"><legend>${esc(t('fd_sec_how'))}</legend>
+      <div class="form-row"><label for="afType">${esc(t('fd_type'))}</label><select id="afType">${types.map(x => `<option value="${x}">${esc(t('t_' + x))}</option>`).join('')}</select><div class="help" id="afTypeHelp"></div></div>
+      <div class="form-row" id="afOptRow"><label for="afOpts">${esc(t('fd_options_l'))} <span class="as-req">${esc(t('fd_req'))}</span></label><input type="text" id="afOpts" spellcheck="false" placeholder="${esc(t('fd_options_ph'))}"><div class="help" id="afOptsHelp"></div></div>
+      <div class="form-row"><label for="afScope">${esc(t('fd_scope'))}</label><select id="afScope"><option value="item">${esc(t('sc_item'))}</option><option value="species">${esc(t('sc_species'))}</option></select><div class="help" id="afScopeHelp"></div></div>
+    </fieldset>
+    <fieldset class="as-group"><legend>${esc(t('fd_sec_more'))} <span class="as-opt">${esc(t('as_opt'))}</span></legend>
+      <div class="form-row"><label for="afKey">${esc(t('fd_key'))} ${fdUniqMark()}</label><input type="text" id="afKey" spellcheck="false" style="width:200px"><div class="help" id="afKeyHelp"></div></div>
+      <div class="form-row" id="afDefRow"><label for="afDef">${esc(t('fd_default'))}</label><input type="text" id="afDef" spellcheck="false" style="width:200px"><div class="help" id="afDefHelp"></div></div>
+      <div class="form-row hidden" id="afDefChkRow"><label for="afDefChk">${esc(t('fd_default'))}</label><label class="chk"><input type="checkbox" id="afDefChk"> ${esc(t('fd_def_check'))}</label></div>
+      <div class="form-row"><label for="afRepeat">${esc(t('fd_repeat'))}</label><label class="chk"><input type="checkbox" id="afRepeat"> ${esc(t('fd_repeat_l'))}</label></div>
+    </fieldset>
+    <div class="modal-actions"><span id="afNeed" class="fd-need"></span><button id="mCancel">${esc(t('cancel'))}</button><button id="mOk" class="primary" disabled>${esc(t('fd_add_ok'))}</button></div></div>`);
   const q = sel => m.querySelector(sel);
-  q('#afScope').value = scope === 'item' ? 'item' : 'species';
-  const slug = v => v.normalize('NFKD').replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
-  const optRow = () => q('#afOptRow').classList.toggle('hidden', !['select', 'multiselect'].includes(q('#afType').value));
-  q('#afType').addEventListener('change', optRow); optRow();
-  q('#afEn').addEventListener('input', () => { if (!q('#afKey').dataset.edited) q('#afKey').value = slug(q('#afEn').value).toLowerCase(); });
-  q('#afKey').addEventListener('input', () => { q('#afKey').dataset.edited = '1'; });
+  q('#afScope').value = scope === 'species' ? 'species' : 'item';
+  q('#afType').value = 'text';                       // はじめは「自由記述」（名前だけで足せる。選択肢の型は、選択肢を入れないと足せない）
+  const existing = () => (S.fields.fields || []);
+  /* いまの入力から、足す項目と、足りないもの・直すもの（problems）を作る */
+  const build = () => {
+    const ja = q('#afJa').value.trim(), en = q('#afEn').value.trim(), type = q('#afType').value;
+    const listed = type === 'select' || type === 'multiselect';
+    const opts = listed ? fdOptions(q('#afOpts').value) : [];
+    const taken = fdTaken(existing());
+    const typed = q('#afKey').value.trim();
+    const need = [], bad = {};
+    if (!ja && !en) need.push('name');
+    if (listed && !opts.length) need.push('opts');
+    // キー: 打ってあれば、それ（形をそろえる。重なっていれば直してもらう）。空なら、英語の名前から（なければ field + 番号）。重なれば _2, _3 … を付ける
+    let key = '', auto = !typed;
+    if (typed) {
+      key = fdKey(typed);
+      const hit = key ? taken.get(key.toLowerCase()) : null;
+      if (!key || /^[0-9]/.test(key)) bad.key = t('fd_key_bad');
+      else if (hit) bad.key = hit.reserved ? tf('fd_key_reserved', { name: hit.reserved }) : tf('fd_key_dup', { name: fdLabel(hit.field) });
+    } else {
+      let base = fdKey(en).toLowerCase();
+      if (!base || /^[0-9]/.test(base)) base = 'field' + (existing().length + 1);
+      key = fdUniqueKey(base, taken);
+    }
+    // 既定値: 選択肢の型では、選択肢のどれか。数値と時刻では、数
+    let def = type === 'check' ? (q('#afDefChk').checked ? '1' : '') : q('#afDef').value.trim();
+    if (def && type === 'select' && opts.length && !opts.includes(def)) bad.def = t('fd_def_not_option');
+    if (def && type === 'multiselect') { const parts = def.split(/[;,、，]/).map(x => x.trim()).filter(Boolean); if (opts.length && parts.some(x => !opts.includes(x))) bad.def = t('fd_def_not_option'); else def = parts.join(';'); }
+    if (def && (type === 'number' || type === 'time') && !/^-?\d+(\.\d+)?$/.test(def)) bad.def = t('fd_def_not_number');
+    const repeat = q('#afRepeat').checked;
+    const field = { key, label_ja: ja || en, label_en: en || ja, type, scope: q('#afScope').value, repeat, group: repeat ? key : '', options: opts, default: def };
+    return { field, need, bad, auto, listed, opts };
+  };
+  const paint = () => {
+    if (!q('#afType')) return;
+    const r = build(), f = r.field;
+    q('#afTypeHelp').textContent = t('fd_th_' + f.type);
+    q('#afOptRow').classList.toggle('hidden', !r.listed);
+    q('#afDefRow').classList.toggle('hidden', f.type === 'check');
+    q('#afDefChkRow').classList.toggle('hidden', f.type !== 'check');
+    // 必須の欄: 空の間は色を付ける（名前はどちらか 1 つ。両方とも空のときだけ）
+    const noName = r.need.includes('name'), noOpts = r.need.includes('opts');
+    q('#afJa').classList.toggle('need', noName); q('#afEn').classList.toggle('need', noName);
+    q('#afOpts').classList.toggle('need', noOpts);
+    q('#afOptsHelp').textContent = noOpts ? t('fd_opts_need') : (r.listed ? tf('fd_opts_n', { n: r.opts.length, list: r.opts.join(' / ') }) : '');
+    q('#afOptsHelp').className = 'help' + (noOpts ? ' fd-needmsg' : '');
+    q('#afScopeHelp').textContent = t('fd_scope_help_' + f.scope);
+    const setHelp = (inp, help, msg, normal) => { inp.classList.toggle('bad', !!msg); help.textContent = msg || normal; help.className = 'help' + (msg ? ' sp-warn' : ''); };
+    setHelp(q('#afKey'), q('#afKeyHelp'), r.bad.key, tf(r.auto ? 'fd_key_help_auto' : 'fd_key_help', { k: f.key }));
+    q('#afKey').placeholder = r.auto ? f.key : '';
+    setHelp(q('#afDef'), q('#afDefHelp'), r.bad.def, t('fd_def_help'));
+    const items = r.need.map(x => t('fd_need_i_' + x)).concat(Object.keys(r.bad).length ? [t('fd_need_i_fix')] : []);
+    q('#afNeed').textContent = items.length ? tf('fd_need', { list: items.join(LANG === 'ja' ? '、' : ', ') }) : '';
+    q('#mOk').disabled = items.length > 0;
+  };
+  m.querySelectorAll('input, select').forEach(el => { el.addEventListener('input', paint); el.addEventListener('change', paint); });
   q('#mCancel').onclick = closeModal;
-  q('#mOk').onclick = async () => {
-    const ja = q('#afJa').value.trim(), en = q('#afEn').value.trim();
-    if (!ja && !en) { toast(t('fd_need_name'), 'error'); return; }
-    const existing = (S.fields.fields || []);
-    let key = slug(q('#afKey').value.trim() || en || '').toLowerCase();
-    if (!key || /^[0-9]/.test(key)) key = 'field' + (existing.length + 1);
-    while (existing.some(f => f.key === key)) key += '_';
-    const type = q('#afType').value;
-    const nf = { key, label_ja: ja || en, label_en: en || ja, type, scope: q('#afScope').value, repeat: q('#afRepeat').checked, group: q('#afRepeat').checked ? key : '',
-      options: ['select', 'multiselect'].includes(type) ? q('#afOpts').value.split(/[,、\n]/).map(x => x.trim()).filter(Boolean) : [], default: q('#afDef').value.trim() };
+  const ok = async () => {
+    const r = build();
+    if (r.need.length || Object.keys(r.bad).length) { paint(); (r.need.includes('name') ? q('#afJa') : (r.need.includes('opts') ? q('#afOpts') : (r.bad.key ? q('#afKey') : q('#afDef')))).focus(); return; }
+    const nf = r.field, name = fdLabel(nf);
+    q('#mOk').disabled = true;
     try {
-      S.fields = await api('/api/fields', { fields: existing.concat([nf]).map((f, i) => Object.assign({}, f, { order: i })) });
+      const res = await api('/api/fields', { fields: existing().concat([nf]).map((f, i) => Object.assign({}, f, { order: i })) });
+      S.fields = res;
+      if (!(res.fields || []).some(f => f.key === nf.key)) { q('#afNeed').textContent = tf('fd_not_saved', { k: nf.key }); return; }      // 念のため: 保存された並びに入っていなければ、「足しました」とは言わない
       closeModal();
       if (S.cur) renderFieldsPanel();
-      toast(`${t('fd_added')}: ${ja || en}`);
-    } catch (e) { toast(e.message, 'error'); }
+      const shown = S.cur ? fdFlash(nf.key) : false;
+      toast(`${t('fd_added')}: ${name}` + (shown ? '' : paren(t(nf.scope === 'species' ? 'fd_added_species_hint' : 'fd_added_item_hint'))));
+    } catch (e) { q('#afNeed').textContent = e.message; q('#mOk').disabled = false; }
   };
+  q('#mOk').onclick = ok;
+  m.querySelectorAll('input[type=text]').forEach(el => el.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); ok(); } }));      // 欄で Enter = 足す（日本語の変換の確定の Enter は除く）
+  paint();
   q('#afJa').focus();
 }
 
@@ -245,11 +359,11 @@ async function addFieldDialog(scope) {
 // 書き出しの窓（確認事項 148 回目）。CSV のほかの形式もここから書くので、窓の名前は「書き出し」。
 // 形式ごとにカードを 1 枚（CSV / Camtrap DP / YOLO / 判定の索引 / 検出枠の JSON / 再現用のスクリプト / Timelapse2）。見出しに、形式の印・名前・使い道を出す。
 // 開くカードは 1 枚だけで、開いているカードに色が付く。範囲は、どの形式にも共通。前に開いたカードを覚えておく
-const EX_CARDS = ['csv', 'dp', 'yolo', 'index', 'md', 'script', 'tl'];
+const EX_CARDS = ['csv', 'dp', 'yolo', 'stay', 'index', 'md', 'script', 'tl'];
 const EX_DP_REQ = ['contributor', 'sampling', 'capture', 'coords', 'media'];      // Camtrap DP の必須の項目のうち、いつも一覧に出すもの（そろっていれば ✓）
 async function exportDialog(preset) {
   // preset = {ids: [...]}（一覧で選んだ動画を右クリック → 書き出し。範囲に「選択した n 件」が加わり、それが既定になる）、{open: 'yolo'}（開いておくカード）
-  const def = `${S.project.dir}/exports/trapnote_${new Date().toISOString().slice(0, 10)}.csv`;
+  const def = `${S.project.dir}/exports/${S.exportTag || ''}trapnote_${new Date().toISOString().slice(0, 10)}.csv`;      // 名前の前に、調査回の名前（いくつもの調査回の CSV を 1 か所に集めても、重ならないように）
   const selIds = (preset && preset.ids) || [];
   let openCard = (preset && preset.open) || '';
   if (!openCard) { try { openCard = localStorage.getItem('tn_ex_card') || ''; } catch (e) { /* 覚えていなくても動く */ } }
@@ -286,6 +400,11 @@ async function exportDialog(preset) {
       <div class="form-row"><label>${esc(t('ex_yolo_class'))}</label><select id="exYoloClass"><option value="animal0">${esc(t('ex_yolo_class0'))}</option><option value="species">${esc(t('ex_yolo_class_sp'))}</option></select></div>
       <div class="form-row"><label></label><span><label class="chk"><input type="checkbox" id="exYoloPer" checked> ${esc(t('ex_yolo_per'))}</label>　<label class="chk"><input type="checkbox" id="exYoloImg" checked> ${esc(t('ex_yolo_img'))}</label></span></div></div>
       <div class="ex-run"><button type="button" id="exYolo" class="primary">${esc(t('ex_yolo_run'))}</button></div><div id="exYoloStatus" class="ex-status"></div>`)}
+    ${card('stay', `<div class="note">${esc(t('ex_stay_help'))}</div>
+      ${pathRow('exStayDir', t('ex_stay_dir'), 'folder', `${S.project.dir}/exports/staytime`, '')}
+      <div class="form-row"><label></label><label><input type="checkbox" id="exStayUnmeasured"> ${esc(t('ex_stay_unmeasured'))}</label></div>
+      <div class="form-row"><label></label><label><input type="checkbox" id="exStayAreas" checked> ${esc(t('ex_stay_areas'))}</label></div>
+      <div class="ex-run"><button type="button" id="exStay" class="primary">${esc(t('ex_stay_run'))}</button></div><div id="exStayStatus" class="ex-status"></div>`)}
     ${card('index', `<div class="note">${esc(t('ex_index_help'))}</div>
       <div class="ex-run"><button type="button" id="exIndex" class="primary">${esc(t('ex_index'))}</button></div><div id="exIndexStatus" class="ex-status"></div>`)}
     ${card('md', `<div class="note">${esc(t('ex_md_help'))}</div>
@@ -413,6 +532,17 @@ async function exportDialog(preset) {
   // ---- 再現用のスクリプト（repro.py）: 検出と種判別を、同じ設定でやり直せる Python のスクリプトにする。モデルごとのスクリプトは「追加学習」の窓の表から ----
   q('#exScript').onclick = async () => {
     try { const r = await api('/api/export/script', isLite() ? { classifier: 'none' } : {}); showScriptResult(q('#exScriptOut'), r); } catch (e) { toast(e.message, 'error'); }
+  };
+  // ---- 滞在時間と有効範囲（stay.js / trapnote/stay.py） ----
+  q('#exStay').onclick = async () => {
+    const path = q('#exStayDir').value.trim();
+    if (typeof manualFlush === 'function') await manualFlush();      // 入力の途中のものも保存してから
+    status('#exStayStatus', t('ex_stay_working'));
+    try {
+      const r = await api('/api/export/stay', { path, filters: rangeFilters(), include_unmeasured: q('#exStayUnmeasured').checked, areas: q('#exStayAreas').checked });
+      const a = r.areas;
+      status('#exStayStatus', `${t('ex_done')}: ${r.dest} · ${tf('ex_stay_done', { v: r.n_videos, m: r.n_measured, z: r.n_no_entry, p: r.n_passes })}${a ? ' · ' + tf('ex_stay_done_areas', { a: a.n, i: a.images }) + (a.image_failed ? ' · ' + tf('ex_stay_img_fail', { n: a.image_failed }) : '') : ''}`);
+    } catch (e) { status('#exStayStatus', e.message, true); }
   };
   q('#exMd').onclick = async () => {
     const filters = rangeFilters();
@@ -587,7 +717,7 @@ async function mergeDialog() {
     const p = await pickPath('json'); if (!p) return;
     try {
       const r = await api('/api/merge/import', { path: p });
-      m.querySelector('#mgResult').innerHTML = `<b>${esc(t('mg_result'))}</b> (${esc(r.by || '')}, ${esc((r.exported_at || '').slice(0, 16))}): ${t('mg_applied')} ${r.applied} · ${t('mg_kept')} ${r.kept} · ${t('mg_same')} ${r.same} · ${t('mg_conflicts')} ${r.conflicts} · ${t('mg_missing')} ${r.missing} / ${r.total}`;
+      m.querySelector('#mgResult').innerHTML = `<b>${esc(t('mg_result'))}</b> (${esc(r.by || '')}, ${esc((r.exported_at || '').slice(0, 16))}): ${t('mg_applied')} ${r.applied} · ${t('mg_kept')} ${r.kept} · ${t('mg_same')} ${r.same} · ${t('mg_conflicts')} ${r.conflicts} · ${t('mg_missing')} ${r.missing} / ${r.total}${(r.areas || r.stay) ? ` · ${tf('mg_stay', { a: r.areas || 0, s: r.stay || 0 })}` : ''}`;
       refreshState(); reloadList(true);
       if (r.conflicts) setTimeout(mergeDialog, 1500);
     } catch (e) { toast(e.message, 'error'); }

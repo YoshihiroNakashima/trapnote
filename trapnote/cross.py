@@ -32,7 +32,8 @@ log = logging.getLogger(__name__)
 HUMAN_ORIGINS = ("csv", "manual")
 NOT_SPECIES = {"human", "vehicle", "unknown", "area"}      # 種ごとの抽出で既定では外す固定項目（empty = 動物なしは残す）
 ITEM_COPY_SKIP = {"id", "rel_path", "rel_key", "folder", "src_dir", "src_id", "src_rel", "batch", "imported_at", "src_updated_at", "src_sig",
-                  "orig_rel_path", "orig_size", "archived_at", "assignee"}
+                  "orig_rel_path", "orig_size", "archived_at", "assignee",
+                  "stay_state", "stay_sec", "area_state"}      # 滞在時間と枠の要約の列は、中身（areas / stay 表）を写す所でだけ付ける（stay.copy_item）
 
 
 # ---------- 参照先 ----------
@@ -2985,6 +2986,8 @@ def export_subset(project, ids: list[int], out_dir: str, copy_videos_too: bool =
                 c.executemany("INSERT INTO detections(item_id, t_sec, category, conf, x, y, w, h, species, sp_conf) VALUES(?,?,?,?,?,?,?,?,?,?)",
                               [(nid, d["t_sec"], d["category"], d["conf"], d["x"], d["y"], d["w"], d["h"], d["species"], d["sp_conf"])
                                for d in db.q("SELECT t_sec, category, conf, x, y, w, h, species, sp_conf FROM detections WHERE item_id=? ORDER BY id", (sid,))])
+                from .stay import copy_item as copy_stay
+                copy_stay(db, sid, c, nid)                                  # 有効範囲の枠と、滞在時間の手動計測
                 fa, fb = features_path(project, rel), features_path(dst, rel)
                 if os.path.isfile(fa) and not os.path.isfile(fb):
                     try:

@@ -37,7 +37,7 @@ TrapNote reads camera-trap videos and still images, records the species of the a
 4. **Export**: the results are written to a CSV file. They can also be exported as Camtrap DP (the standard format for publishing and sharing data) or in YOLO format (training data for object detection).
 5. **Retrain** (optional): the verified results are used to retrain the AI, which then judges the remaining videos and those of later surveys.
 
-You can also record everything by eye without using the AI.
+You can also record everything by eye without using the AI. For the REST model you can draw the effective area and measure staying time by hand ([6.5](#65-drawing-the-effective-area-and-measuring-staying-time-for-the-rest-model)).
 
 Good to know:
 
@@ -148,7 +148,7 @@ From the second time on, open a terminal in the same folder and run `conda activ
 
 | No. | Name | What it does |
 |---|---|---|
-| 1 | Toolbar | Buttons that start tasks. From the left: Open project, Rescan, Read Timelapse, Read CSV, Register species, Detect only, Auto ID, Agreement, Retrain, Export data, Collect judgements |
+| 1 | Toolbar | Buttons that start tasks. From the left: Open project, Rescan, Read Timelapse, Read CSV, Register species, Detect only, Auto ID, Agreement, Retrain, Staying time, Export data, Collect judgements |
 | 2 | Background jobs, Settings, Quit | "Background jobs" shows the progress of scanning, Auto ID and other tasks. Click it to see details or to stop a job |
 | 3 | Folder tree | Click a folder to list only the videos in it. The numbers are "verified / total" |
 | 4 | Filters and sorting | Narrow down the list by station, status, species, detection result and more |
@@ -338,7 +338,7 @@ Viewing aids:
 
 1. Click "Export data" on the toolbar.
 2. Choose the "Range" (All, Current filter, Verified only).
-3. Open the "CSV (table)" card (it is open at first), check "Save to", and click "Export CSV".
+3. Open the "CSV (table)" card (it is open at first), check "Save to", and click "Export CSV". The proposed file name is `<season>_trapnote_<date>.csv` (for example `Site_2026_trapnote_2026-12-19.csv`).
 
 The CSV has **one row per video and species**. A video showing two species gives two rows. The main columns are:
 
@@ -354,6 +354,7 @@ The CSV has **one row per video and species**. A video showing two species gives
 | AutoJudgement, Agree | The AI judgement and how it compares with the human judgement (match, partial, mismatch) |
 | Flag, DetAnimal, DetPerson, DetVehicle, DetMaxConf | The "Check" flag (low) and a summary of the detections |
 | Columns of extra fields | Fields you added yourself, such as group size ([6.1](#61-adding-fields-such-as-group-size-or-behaviour)). A field with no value entered gets the default shown on the screen (1 for the count). Rows of Empty and Area are left empty |
+| StayIn_s, StayOut_s, StayCensored, Stay_s, StayEntries | Added at the end only when staying time is measured ([6.5](#65-drawing-the-effective-area-and-measuring-staying-time-for-the-rest-model)): entry time, exit time, censored (0 / 1), staying time and number of entries |
 
 To export in Camtrap DP or YOLO format, see [chapter 9](#9-exporting-in-other-formats).
 
@@ -414,7 +415,9 @@ Selection works as in a file manager.
 You can add your own fields for anything you want to record besides the species (group size, sex, behaviour and so on).
 
 - Click "+ Field" in the right-hand panel to add a field on the spot. The new field appears in the panel immediately and becomes a column of the CSV.
-- A field is recorded either per species (group size, for example) or per video. Its type can be a choice, a checkbox, a number, free text, a time and more.
+- The only thing you must enter is a name (Japanese or English). If the type is "Select" or "Multi-select", the options are needed too. Required boxes are marked "required", and anything still missing is listed next to the "Add" button.
+- A field is recorded either per species (group size, for example) or per video. Its type can be free text, a number, a choice, a checkbox, a time and more.
+- The key (the CSV column name) is assigned automatically. It cannot be the same as that of another field or of a built-in CSV column (such as Species).
 - For fields that may need several records per video, such as behaviour, tick 'Any number of records per video with "+" (like behaviour)'.
 - To reorder, delete or fine-tune fields, use "Settings" → "Edit extra fields…".
 
@@ -436,6 +439,95 @@ You can add your own fields for anything you want to record besides the species 
    In a project with two or more survey rounds, "This station" applies to the videos of every survey round of that station. To correct only one survey round, choose "This folder", or filter by station and survey round first and then choose "Current filter".
 
 The original time is kept. The CSV has both the original time (DateTime) and the corrected time (DateTimeCorrected).
+
+### 6.5 Drawing the effective area and measuring staying time (for the REST model)
+
+For density estimation with the REST model you can record, by hand, the effective area (a fixed area in front of the camera), the time an animal spends inside it (staying time) and how many times an animal entered it (number of entries). Click "Staying time" on the toolbar to show the box "Effective area and staying time" below the species on the right. Click again to hide it. While it is hidden, neither the screen nor the keys change.
+
+Automatic detection of the effective area and automatic measurement of staying time are not included.
+
+**The workflow**
+
+Draw the effective area first → select the species → Enter (confirm the species and start timing) → Enter (entry time) → Enter (exit time) → Enter (to "Censored"; change it with ↑ ↓) → Enter (to the number of entries) → Enter (next video). For a video in which no animal entered the area, select the species and press Shift+Enter.
+
+**Drawing the effective area**
+
+1. Open a video of the station (one that shows the rope or the markers) and pause on a frame where the area is clearly visible. A still image works as well.
+2. Click "Draw area" and click the corners of the area in order. Right-click removes the last point.
+3. Click the first point, or double-click, to close the polygon. **It is saved the moment it is closed**, and drawing ends there (there is no save button).
+
+There is **one effective area per station (folder)**. Until you delete it, it is shown as an outline on every video of that station you open. The outline is magenta at first; if it is hard to see against the background, change it with "Colour" in the box. When you move to a video of another station, the outline changes to the area of that station (nothing is shown if none has been drawn yet).
+
+- **Editing**: click "Edit area" to drag the vertices. Click a ○ on an edge, or the edge itself, to add a vertex; right-click a vertex to delete it. Where the rope looks curved, add vertices and trace it. Every change is saved. Ctrl+Z undoes. Press Esc or "Done" to finish (editing also ends when you start playback or move to another video). You can edit from any video of the station.
+- **Redrawing**: click "Edit area" and then press D ("Redraw") to draw from scratch. The new area replaces the old one when it is closed (until then the old one stays). If the camera moved during the deployment, redraw on a video filmed after it moved.
+- **Deleting**: "Delete area" deletes the effective area of the station.
+- Items with a drawn area are marked "▱ area" in the list. To find videos of stations that have none yet, choose "Videos of stations without an effective area" in the "Detection" filter above the list.
+- When the folder of a station is divided into subfolders, the area of the same station and season is used. When a station has two or more areas (for example after collecting judgements, [10.1](#101-collect-judgements)), the one closest in capture time is used.
+
+**Recording staying time and the number of entries**
+
+On a video with an animal selected while "Staying time" is shown, each press of Enter takes the next step:
+
+1. **Select the species** (key or click).
+2. Press **Enter**. The species is confirmed and timing starts (the box gets a coloured border and shows "timing"). This Enter enters no time, and it does not move to the next video.
+3. Press **Enter** the moment the animal enters the effective area. The playback time at that moment is entered as the entry time, in seconds. If you paused the video and stepped to the entry frame before pressing, playback starts as you press.
+4. Press **Enter** again the moment the animal leaves the area. The exit time is entered. If the animal is still inside the area at the end of the video, so that the exit time is unknown, press it at the end of the video.
+5. Press **Enter** to go to "Censored" (0 by default). For a pass whose exit time is unknown, press **↑** to make it 1 (**↓** for 0).
+6. Press **Enter** to confirm "Censored" and go to "Number of entries" below the table. It was filled with the number of passes (1 for one pass) when the entry was recorded; if that is not right, step it with **↑ ↓** (pressing ↑ twice turns 1 into 3) or just type the number (after that it is no longer changed automatically).
+7. Press **Enter** to go to the next video.
+
+The field that Enter has just filled or moved to is highlighted, so that you can see where you are.
+
+**For a video in which no animal entered the area**, select the species and press **Shift+Enter** (before or after timing has started). It records 0 entries, confirms the species and goes to the next video. If you pressed Enter by mistake and an entry time was entered, Shift+Enter does the same (the time is removed). TrapNote asks before removing only when a pass has both its entry and its exit.
+
+- To time a second pass as well (another animal, or the same animal entering again), add a row with "+ Row". While a row is empty, Enter goes through its entry, exit and "Censored" before going to the number of entries. You can also leave it untimed and simply change the number of entries to 2.
+- Records are saved automatically. The time is the time within the video, so the frame's time is entered whether you play fast (2×, 4×) or pause and step frames before pressing the key. A pass recorded by mistake can be removed with the × of its row.
+- **Entering an entry or exit time again**: click the cell and then press Enter; the playback time at that moment goes into that cell (Space still plays and pauses after you clicked). If you type a number and press Enter, the typed number is used.
+- Holding Enter down advances only one step.
+- To go to the next video without measuring, press → or click "Confirm and next" (both confirm the species).
+- You can also enter only the number of entries, without measuring times.
+- **When two or more species are selected for one video**, each pass has a species pulldown and there is one number-of-entries field per species (Enter moves through them in order). A pass recorded with Enter gets the first species, so change it when it belongs to the other one.
+- On a video with only "Empty", "Human", "Vehicle" or "Area" selected, and on a video with no species selected, Enter and Shift+Enter work as usual (confirm and next).
+- "Clear" removes the measurements of the video (back to not measured).
+
+| Key (on a video with an animal selected, while "Staying time" is shown) | Action |
+|---|---|
+| Enter | Next step: confirm the species and start timing → record the entry time (playback starts if paused) → record the exit time → go to "Censored" → go to the number of entries → go to the next video |
+| ↑ / ↓ (while "Censored" is highlighted) | Set "Censored" to 1 / 0 |
+| ↑ / ↓ (while "Number of entries" is highlighted) | Raise / lower the number of entries by one (each press counts) |
+| Click an entry or exit cell, then Enter | Enter the playback time of that moment into that cell again |
+| Shift+Enter | No entry, next video (recorded times are removed, 0 entries; the species is confirmed) |
+| → | Confirm and go to the next video without measuring (as always) |
+
+All other keys keep their usual meaning (↑ ↓ act as above only while "Censored" or "Number of entries" is highlighted). Only while you draw or edit an effective area, D (redraw), Delete (delete a vertex), Ctrl+Z (undo), Ctrl+Y (redo) and Esc (done) apply to the area.
+
+Measured videos show "stay 12.3 s" or "no entry" in the list (a video with only a number of entries shows "entries recorded"). Use "Staying time: videos not measured", "Staying time: measured" and "Staying time: no entry" in the "Detection" filter to narrow the list. The blue band below the progress bar shows the recorded passes.
+
+**Exporting**
+
+Staying time is written into the last five columns of **the ordinary CSV export** ([4.7](#47-exporting-to-csv)). Each species row carries the values of that species.
+
+| Column | Contents |
+|---|---|
+| StayIn_s | Entry time in seconds |
+| StayOut_s | Exit time in seconds (empty if not entered) |
+| StayCensored | Censored (0 / 1) |
+| Stay_s | Staying time in seconds (exit − entry; empty if either is empty) |
+| StayEntries | Number of entries (empty if not entered; 0 for a video with no entry) |
+
+- For a video that was not measured, all five columns are empty. For a video with no entry, StayEntries is 0 and the others are empty.
+- When a species has two or more passes, the values are joined with `;` in the order of the passes (for example `1.00;4.00`). If you need one row per pass, use `staytime_passes.csv` below.
+- The five columns are written for a project with at least one measured video, and whenever "Staying time" is shown when you export. The CSV of a project that does not use the feature keeps its columns as before.
+
+To export the effective areas and the tables per pass and per video, click "Export data", open the card "Staying time and effective areas", choose a folder and export. The file names start with the name of the season (for example `Site_2026_staytime_passes.csv`).
+
+| File | Contents |
+|---|---|
+| `<season>_staytime_passes.csv` | One row per pass (entry time `start_sec`, exit time `end_sec`, `censored`, length `duration_sec`). A video that no animal entered has one row with pass 0 |
+| `<season>_staytime_videos.csv` | One row per video (number of entries `n_entries`, number of timed passes `manual_passes`, total staying time, length without overlap, number of censored passes, the effective area used). `n_entries` is empty when no number was entered. A video with two or more species has one row per species |
+| `<season>_areas.csv` and the folder `areas` | The list of effective areas (with the vertex coordinates), and for each one a JSON file and a still image of the frame it was drawn on |
+
+Every file carries the columns Season, Station, File, DateTime and Species, as in the CSV export. Effective areas and staying times also travel in the file of "Collect judgements" ([10.1](#101-collect-judgements)).
 
 ---
 
@@ -606,6 +698,7 @@ Good to know:
 |---|---|
 | Judgement index (`TrapNote/judgements.csv`) | The judgements of all videos, always written to the same place. Useful for reading into R and similar tools |
 | Detection boxes (MegaDetector JSON) | The detection boxes in MegaDetector's standard JSON, readable by Timelapse2 and other tools |
+| Staying time and effective areas | Staying times measured by hand (CSV per pass and per video) and the drawn effective areas (list, JSON, still images) ([6.5](#65-drawing-the-effective-area-and-measuring-staying-time-for-the-rest-model)) |
 | Timelapse2 (.tdb and .ddb) | A Timelapse2 template and data file, so that the work can continue in Timelapse2. The count is 0 for videos judged Empty or Area and for videos without a judgement |
 
 ### 9.4 Reproducibility script
@@ -658,6 +751,8 @@ Options (add them after the command):
 3. On the coordinating PC, click "Collect judgements" → "Import judgements…" and choose those files.
 
 The import rule is "verified > Auto ID > unprocessed". Videos that are verified on both sides with different contents are kept as conflicts, and you choose on the screen which one to keep.
+
+Effective areas and staying times ([6.5](#65-drawing-the-effective-area-and-measuring-staying-time-for-the-rest-model)) travel in the same file. Those you do not have are taken in; where both sides have one, the more recently saved one is kept.
 
 ### 10.2 Marking who does what
 
@@ -758,6 +853,8 @@ The `data` folder inside the install folder (`C:\TrapNote`) holds the app-wide s
 | Delete | Delete the selected videos (read the warning in [12.2](#122-deleting)) |
 | Esc | Close a window or clear the selection |
 
+On a video with an animal selected while "Staying time" is shown, Enter steps through start timing → entry time → exit time → "Censored" → number of entries → next video, and Shift+Enter means "no entry, next video" ([6.5](#65-drawing-the-effective-area-and-measuring-staying-time-for-the-rest-model)).
+
 You can also check the keys on the screen by opening "Keyboard" at the bottom of the right-hand panel.
 
 ---
@@ -818,6 +915,11 @@ If the problem persists, report it on GitHub Issues or to the person who gave yo
 | Detection box | A rectangle showing where the AI found an animal, a person or a vehicle |
 | Fixed items | Items that exist in every project besides the species (Empty, Human, Vehicle, Area, Unknown) |
 | Extra fields | Fields you added yourself, such as group size or behaviour |
+| Effective area | The fixed area in front of the camera that is used for density estimation (REST model). It is drawn as a polygon on the video. The fixed item "Area" marks the videos that show this area |
+| Staying time | The time an animal spends inside the effective area |
+| Pass | From entering the effective area to leaving it. The same animal entering again is another pass |
+| Censored | Marks a pass in which the animal was still inside the effective area at the end of the video, so that the exit time is unknown |
+| Number of entries | How many times an animal entered the effective area (number of passes). Recorded per video (per species when two or more species are selected) |
 | Training frame | The one box per video that is used for retraining |
 | Held-out stations | Stations set aside during retraining; they are not used for training and serve to measure accuracy |
 | Agreement | The share of videos on which the human judgement and the AI judgement agree |

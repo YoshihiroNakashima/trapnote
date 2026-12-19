@@ -332,9 +332,11 @@ function drawBoxes() {
   if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
   const ctx = cv.getContext('2d');
   ctx.clearRect(0, 0, W, H);
+  const r = mediaRect();
+  if (r && typeof stayDraw === 'function') stayDraw(ctx, r);      // 有効範囲の枠（stay.js）。検出枠の下に描く
+  if (typeof AE !== 'undefined' && AE.on) return;                 // 有効範囲の枠を直している間は、検出枠を出さない（頂点が見にくくなる）
   const editing = typeof BE !== 'undefined' && BE.on;
   if (!editing && (!$('#vbBoxes').checked || !P.boxes.length)) return;
-  const r = mediaRect();
   if (!r) return;
   ctx.font = '12px system-ui, sans-serif'; ctx.textBaseline = 'top'; ctx.lineWidth = 2;
   for (const b of boxesNow()) {

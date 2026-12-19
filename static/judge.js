@@ -101,6 +101,7 @@ function toggleSpecies(code) {
   }
   S.dirty = true;
   renderSpeciesPanel(); renderFieldsPanel();
+  if (typeof staySpeciesChanged === 'function') staySpeciesChanged();      // 滞在時間の欄の種（2 種以上のとき）と案内を、いまの種に合わせる（stay.js）
 }
 const SP_NO_FIELDS = ['empty', 'area'];        // 種の行ごとの項目（個体数など）を持たない固定項目（サーバーの fields.NO_SPECIES_FIELDS と同じ）
 function defaultSpFields() {
@@ -240,10 +241,15 @@ function cleanFields(store) {
   Object.entries(store || {}).forEach(([k, vals]) => { const arr = (Array.isArray(vals) ? vals : [vals]).map(v => v == null ? '' : String(v)); if (arr.some(v => v !== '')) out[k] = arr; });
   return out;
 }
-async function confirmAndNext() {
+/* opts.noAdvance: 確定だけをして、次へは進まない（滞在時間の入力に入るとき。ボタンから呼ばれたときの引数は Event なので、真かどうかを厳密に見る） */
+async function confirmAndNext(opts) {
   if (!S.cur || S.busy) return;
+  if (!S.cur.kind) return;                               // 次の対象を読み込んでいる途中（S.cur は番号だけで、種の欄はまだ前の対象のもの）。ここで確定すると、前の種が、まだ見ていない対象に付いてしまう
   if (!S.sel.length) { toast(t('need_species'), 'error'); return; }
   if (S.picked.size) return confirmSelection();          // 選択中: 同じ判定を選択した全部に付ける
+  // 「滞在時間」を出している間に動物を選んだ動画では、キーの Enter は、ここへ来る前に stay.js の stayKey が取る（侵入 → 退出 → 侵入回数 → 次の動画）。
+  // その最後と、「確定して次へ」のボタンが、ここへ来る
+  const advance = !(opts && opts.noAdvance === true) && S.settings.auto_advance !== false;
   S.busy = true;
   try {
     const spf = {}; S.sel.forEach(c => { spf[c] = spFieldsForSave(c); });
@@ -257,14 +263,17 @@ async function confirmAndNext() {
     renderJudgeInfo(S.cur); renderJudgeBoxes(S.cur);
     toast(t('saved'));
     S.busy = false;
+    S.dirty = false;                                       // 保存した。このあと変えるまで、未保存のものはない
     if (S.facets && S.facets.counts) refreshFacets();
-    if (S.settings.auto_advance !== false) {
-      // 絞り込みが「未処理」などで、確定した対象が一覧から外れるときは、位置が 1 つずれるので同じ位置を開く
-      const dropsOut = (S.filter.status === 'new' || S.filter.status === 'auto' || S.filter.status === 'unverified');
-      if (dropsOut) { const idx = S.curIndex; await reloadList(true); const r = await rowAtAsync(Math.min(idx, S.total - 1)); if (r && r.id !== S.cur.id) openItem(r.id, Math.min(idx, S.total - 1)); else if (!r) toast(t('last_item')); }
-      else goStep(1);
-    }
+    if (advance) await advanceAfterConfirm();
   } catch (e) { S.busy = false; toast(e.message, 'error'); }
+}
+/* 確定したあと、次の対象へ進む */
+async function advanceAfterConfirm() {
+  // 絞り込みが「未処理」などで、確定した対象が一覧から外れるときは、位置が 1 つずれるので同じ位置を開く
+  const dropsOut = (S.filter.status === 'new' || S.filter.status === 'auto' || S.filter.status === 'unverified');
+  if (dropsOut) { const idx = S.curIndex; await reloadList(true); const r = await rowAtAsync(Math.min(idx, S.total - 1)); if (r && r.id !== S.cur.id) openItem(r.id, Math.min(idx, S.total - 1)); else if (!r) toast(t('last_item')); }
+  else goStep(1);
 }
 /* 選択した全部に、いまの判定（種・項目・メモ）を付けて確認済みにする */
 async function confirmSelection() {
@@ -282,7 +291,7 @@ async function confirmSelection() {
   } catch (e) { S.busy = false; toast(e.message, 'error'); }
 }
 async function clearJudgement() {
-  if (!S.cur || S.busy) return;
+  if (!S.cur || S.busy || !S.cur.kind) return;          // 読み込んでいる途中の対象には、何もしない
   if (S.picked.size) {
     const ids = selectionIds();
     if (!await confirmModal(t('clear_judgement'), `<div>${ids.length} ${t('items')}</div>`, t('clear_judgement'), true)) return;
@@ -308,7 +317,7 @@ async function undoLast() {
 // → キー: 種にチェックがあって未保存なら確定してから次へ、なければそのまま次へ（← は前へ）
 async function confirmOrStep(step) {
   if (!S.cur || S.busy) return;
-  if (S.dirty && S.sel.length) {
+  if (S.dirty && S.sel.length && S.cur.kind) {          // 読み込んでいる途中の対象は、確定せずに移る
     const adv = S.settings.auto_advance;
     S.settings.auto_advance = false;
     try { await confirmAndNext(); } finally { S.settings.auto_advance = adv; }

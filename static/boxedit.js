@@ -10,6 +10,7 @@ const HANDLE = 7;   // 角・辺のつまみの半径（px）
 function boxEditToggle() { if (BE.on) boxEditEnd(false); else boxEditStart(); }
 function boxEditStart() {
   if (!S.cur || !S.cur.det) { toast(t('box_edit_need'), 'error'); return; }
+  if (typeof AE !== 'undefined' && AE.on) { toast(t('stay_area_busy'), 'error'); return; }      // 有効範囲の枠を直している間は、検出枠の編集を始めない（同じ重ね描きを使う）
   const pl = player(); if (pl && !pl.paused && pl.pause) pl.pause();
   BE.on = true; BE.sel = -1; BE.drag = null;
   BE.orig = JSON.parse(JSON.stringify(P.boxes));

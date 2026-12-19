@@ -65,6 +65,9 @@ CREATE TABLE IF NOT EXISTS items (
   imported_at TEXT,                      -- 横断プロジェクト: 取り込んだ日時
   src_updated_at TEXT,                   -- 横断プロジェクト: 取り込んだときの参照先の updated_at
   src_sig TEXT,                          -- 横断プロジェクト: 取り込み・書き戻し・再取得したときの判定の署名（どちらが変わったかの判断に）
+  stay_state INTEGER NOT NULL DEFAULT 0, -- 滞在時間の手動計測: 0 未計測 / 1 計測済み（通過あり）/ 2 侵入なし（計測済み。範囲に入らなかった）。中身は stay / stay_passes 表
+  stay_sec REAL,                         -- 滞在時間の合計（秒。一覧に出す。侵入なしは 0）
+  area_state INTEGER NOT NULL DEFAULT 0, -- 有効範囲の枠: 1 = この対象のフレームに枠を描いてある（中身は areas 表）
   updated_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_items_station ON items(station);
@@ -152,6 +155,38 @@ CREATE INDEX IF NOT EXISTS idx_cat_species ON catalog(species);
 CREATE INDEX IF NOT EXISTS idx_cat_status ON catalog(status);
 CREATE INDEX IF NOT EXISTS idx_cat_item ON catalog(item_id);
 
+CREATE TABLE IF NOT EXISTS areas (                        -- 有効範囲の枠（手で描いた多角形。areacheck から移した機能）。1 対象（動画のフレーム・静止画）に 1 つ。同じフォルダ（地点）の動画に使う
+  item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+  polygon TEXT NOT NULL,                 -- 頂点の JSON [[x, y], ...]。画像の左上を (0, 0)、右下を (1, 1) とした比（再生用に縮めた動画の上で描いても、元の画素に直せる）
+  t_sec REAL, frame_index INTEGER,       -- 枠を描いたフレーム（動画の秒とフレーム番号。静止画は NULL）
+  width INTEGER, height INTEGER,         -- 元のメディアの画素数（書き出しで画素の座標に直す）
+  status TEXT NOT NULL DEFAULT 'manual', -- manual（手描き）。areacheck の JSON の status と同じ言葉
+  note TEXT,
+  saved_by TEXT, saved_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS stay (                         -- 滞在時間の手動計測（動画ごと。areacheck の manual/<動画>.json にあたる）
+  item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+  no_entry INTEGER NOT NULL DEFAULT 0,   -- 侵入なし（通過の記録がなく、侵入回数が 0）
+  entries TEXT,                          -- 侵入回数（有効範囲に入った回数）の JSON。{"": 2} = その動画の種が 2 回。2 種以上が付いた動画は {"deer": 1, "boar": 2}。NULL = 入れていない
+  n_passes INTEGER NOT NULL DEFAULT 0,
+  total_sec REAL, any_sec REAL,          -- 通過の長さの合計と、重なりを除いた長さ（少なくとも 1 頭がいた時間）
+  n_censored INTEGER NOT NULL DEFAULT 0,
+  area_item_id INTEGER,                  -- 測るときに出していた有効範囲の枠（areas.item_id。枠なしで測ったら NULL）
+  measured_by TEXT, measured_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS stay_passes (                  -- 通過（範囲に入ってから出るまで）ごとの 1 行。同じ個体がもう一度入れば別の通過
+  id INTEGER PRIMARY KEY,
+  item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL,                  -- 通過の番号（1 始まり）
+  species TEXT,                          -- 種のコード（1 本に 2 種以上が写っているときに、どの種の通過か。NULL = その動画の種）
+  start_sec REAL, end_sec REAL,          -- 動画の秒（入力の途中は NULL のこともある）
+  censored INTEGER NOT NULL DEFAULT 0,   -- 打ち切り: 1 = 動画の終わりまで範囲の中にいて、出た時刻が分からない
+  note TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_stay_passes_item ON stay_passes(item_id);
+
 CREATE TABLE IF NOT EXISTS jobs (
   id INTEGER PRIMARY KEY,
   kind TEXT NOT NULL,                    -- meta | transcode | detect | classify | train | import ...
@@ -229,6 +264,7 @@ class Database:
             c.execute("CREATE INDEX IF NOT EXISTS idx_items_folder_cov ON items(missing, folder, status, favorite)")
             c.execute("CREATE INDEX IF NOT EXISTS idx_items_station_cov ON items(missing, station, status)")
             c.execute("CREATE INDEX IF NOT EXISTS idx_items_batch ON items(batch)")
+            c.execute("CREATE INDEX IF NOT EXISTS idx_items_stay ON items(stay_state)")
 
     def migrate(self, from_ver: int) -> None:
         """版が上がったときの移行"""
@@ -285,6 +321,18 @@ class Database:
         if from_ver < 13:
             if "crop_anchor" not in cols:                   # 学習フレーム（人が選んだ枠）
                 c.execute("ALTER TABLE items ADD COLUMN crop_anchor TEXT")
+        if from_ver < 14:                                   # 有効範囲の枠と滞在時間の手動計測（表 areas / stay / stay_passes は SCHEMA の CREATE TABLE IF NOT EXISTS で作られる）
+            for col, typ in (("stay_state", "INTEGER NOT NULL DEFAULT 0"), ("stay_sec", "REAL"), ("area_state", "INTEGER NOT NULL DEFAULT 0")):
+                if col not in cols:
+                    c.execute(f"ALTER TABLE items ADD COLUMN {col} {typ}")
+        if from_ver < 15:                                   # 侵入回数（stay.entries）。版 14 で測ったものは、通過の数（侵入なしは 0）を侵入回数にする
+            scols = {r["name"] for r in c.execute("PRAGMA table_info(stay)")}
+            if "entries" not in scols:
+                c.execute("ALTER TABLE stay ADD COLUMN entries TEXT")
+                for r in c.execute("SELECT item_id, no_entry, n_passes FROM stay").fetchall():
+                    n = 0 if r["no_entry"] else int(r["n_passes"] or 0)
+                    if r["no_entry"] or n > 0:
+                        c.execute("UPDATE stay SET entries=? WHERE item_id=?", (json.dumps({"": n}), r["item_id"]))
 
     # ---------- 小道具 ----------
     def get_meta(self, k: str):

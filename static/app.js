@@ -18,7 +18,7 @@ function qs(obj) { return Object.entries(obj).filter(([k, v]) => v !== undefined
 
 const S = {
   snap: null, settings: {}, project: null, facets: null, species: { species: [], fixed: [] }, fields: { fields: [] },
-  filter: { station: '', season: '', status: '', species: '', species_src: '', assignee: '', text: '', folder_prefix: '', favorite: '', det: '', flag: '', agree: '', exclude: '', boxes: '', ext: '' }, sort: 'station', desc: false,
+  filter: { station: '', season: '', status: '', species: '', species_src: '', assignee: '', text: '', folder_prefix: '', favorite: '', det: '', flag: '', agree: '', exclude: '', boxes: '', ext: '', stay: '' }, sort: 'station', desc: false,
   // 一覧の複数選択: picked = 選んだ対象の id、selAnchor = 範囲の起点（並びの位置。Ctrl+クリックした行。なければ、いま開いている行）、selFocus = 範囲のもう一方の端（Shift+↑↓ で動かす）、
   // selBase = 起点を決めたときに選んであった id（Ctrl+Shift+クリックは、これに範囲を足す）、selSeq = 選択の操作の通し番号（遅れて届いた id の並びで、新しい操作を上書きしない）、
   // idCache = いまの一覧の id の並び（一覧を読み直すまで覚えておく。Shift+クリックのたびにサーバーへ聞かない）
@@ -94,10 +94,12 @@ function setSnapshot(snap) {
   if (isLite() && S.filter.species_src) S.filter.species_src = '';      // Lite には AI の種がない
   if (snap.species) S.species = snap.species;
   if (snap.fields) S.fields = snap.fields;
+  S.exportTag = snap.export_tag || '';        // 書き出すファイルの名前の前に付ける「<調査回>_」（プロジェクトを開いていなければ空）
   rebuildSpMap();
   LANG = S.settings.language || LANG;
   applyLang();
   if (typeof syncPlayerControls === 'function') syncPlayerControls();      // 再生バーの選択（開いたとき・枠の表示など）を読み直した設定に合わせる
+  if (typeof staySync === 'function') staySync();                          // 右の欄の「有効範囲と滞在時間」を出すかどうか（設定 stay_panel。stay.js）
   const edName = t('ed_name_' + S.edition);
   document.title = edName;
   $('#verInfo').innerHTML = (S.edition === 'public' ? '' : `<span class="ed-chip" title="${esc(t('ed_tip_' + S.edition))}">${esc(t('ed_chip_' + S.edition))}</span>`) + esc('v' + snap.version + (snap.build_time ? ' (' + String(snap.build_time).slice(5, 16).replace('T', ' ') + ')' : ''));
@@ -172,12 +174,16 @@ function renderFilters() {
   // Lite には種の AI と再学習がないので、それに関わる条件（要確認、AI との比較、学習から外した、学習枠）と並べ方（確信度、学習枠）は出さない
   const aiOnly = new Set(['cmp:disagree', 'cmp:partial', 'cmp:agree', 'cmp:nohuman', 'cmp:any', 'cmp:rechecked', 'excl', 'crops', 'train', 'confidence']);
   const forEd = opts => isLite() ? opts.filter(o => !aiOnly.has(o[0])) : opts;
+  // 滞在時間の手動計測と有効範囲の枠（stay.js）: 右の欄に出しているか、もう記録があるか、その条件で絞り込んでいるときだけ、品書きに出す
+  const sy = f.stay || {};
+  const stayOn = (typeof stayPanelOn === 'function' && stayPanelOn()) || (sy.done || 0) + (sy.none || 0) + (sy.areas || 0) > 0 || !!S.filter.stay;
+  const stayOpts = stayOn ? ['todo', 'done', 'none', 'area', 'noarea'].map(k => ['stay:' + k, t('f_stay_' + k)]) : [];
   fillSelect($('#fDet'), forEd([['', t('all_det')], ['low', `${t('det_low')}${cnt(low)}`],
       ['cmp:disagree', `${t('cmp_disagree')}${cnt(ag.mismatch)}`], ['cmp:partial', `${t('cmp_partial')}${cnt(ag.partial)}`], ['cmp:agree', `${t('cmp_agree')}${cnt(ag.match)}`], ['cmp:nohuman', t('cmp_nohuman')], ['cmp:any', `${t('cmp_any')}${cnt(ag.auto)}`], ['cmp:rechecked', `${t('cmp_rechecked')}${cnt(ag.rechecked)}`], ['excl', `${t('det_excluded')}${cnt(f.excluded)}`],
       ['box:0', t('det_box0')], ['box:1', t('det_box1')], ['box:2', t('det_box2')], ['box:3+', t('det_box3')],
       ['crops', t('det_crops')], ['train', t('det_train')],
-      ['todo', t('det_todo')], ['done', t('det_done')], ['animal', t('det_animal')], ['person', t('det_person')], ['vehicle', t('det_vehicle')], ['none', t('det_none')], ['failed', t('det_failed')]]),
-    S.filter.flag === 'low' ? 'low' : S.filter.exclude ? 'excl' : S.filter.boxes ? 'box:' + S.filter.boxes : (S.filter.agree ? 'cmp:' + S.filter.agree : (S.filter.det || '')));
+      ['todo', t('det_todo')], ['done', t('det_done')], ['animal', t('det_animal')], ['person', t('det_person')], ['vehicle', t('det_vehicle')], ['none', t('det_none')], ['failed', t('det_failed')]]).concat(stayOpts),
+    S.filter.stay ? 'stay:' + S.filter.stay : S.filter.flag === 'low' ? 'low' : S.filter.exclude ? 'excl' : S.filter.boxes ? 'box:' + S.filter.boxes : (S.filter.agree ? 'cmp:' + S.filter.agree : (S.filter.det || '')));
   fillSelect($('#sortSel'), forEd([['station', t('sort_station')], ['datetime', t('sort_datetime')], ['name', t('sort_name')], ['path', t('sort_path')], ['status', t('sort_status')], ['updated', t('sort_updated')], ['confidence', t('sort_confidence')], ['boxes', t('sort_boxes')], ['crops', t('sort_crops')], ['id', t('sort_id')]]), S.sort);
   $('#sortDir').textContent = S.desc ? '↑' : '↓';
 }
@@ -375,6 +381,7 @@ function activeFilterNames() {
   if (f.boxes) out.push(`${t('boxes_n')} ${f.boxes}`);
   if (f.agree) out.push(t('cmp_' + f.agree) || f.agree);
   if (f.det) out.push(t('det_' + f.det) || f.det);
+  if (f.stay) out.push(t('f_stay_' + f.stay) || f.stay);
   if (f.ids) out.push(t('sc_filter'));       // 抜き取りの確認: 一覧を、抜き取った動画だけにしている
   if (typeof advFilterNames === 'function') out.push(...advFilterNames(f));      // 簡易の欄にない条件（高度な検索の別窓で付けたもの。search_main.js）
   return out;
@@ -392,14 +399,14 @@ async function showBatch(batch) {
   if (typeof advReset === 'function') advReset();      // 簡易の欄にない条件（高度な検索）も外す
   if (!S.project) return;
   await refreshFacets();
-  Object.assign(S.filter, { station: '', season: '', batch: batch || '', status: '', species: '', assignee: '', text: '', favorite: '', det: '', flag: '', agree: '', exclude: '', boxes: '' });
+  Object.assign(S.filter, { station: '', season: '', batch: batch || '', status: '', species: '', assignee: '', text: '', favorite: '', det: '', flag: '', agree: '', exclude: '', boxes: '', stay: '' });
   $('#fText').value = '';
   renderFilters(); saveUi(); await reloadList();
   toast(batch ? `${t('filter_batch')} ${batch}: ${S.total} ${t('items')}` : `${S.total} ${t('items')}`);
 }
 function clearFilters() {   // フォルダの選択（木）はそのまま
   if (typeof advReset === 'function') advReset();      // 簡易の欄にない条件（高度な検索）も外す
-  Object.assign(S.filter, { station: '', season: '', batch: '', status: '', species: '', species_src: '', assignee: '', text: '', favorite: '', det: '', flag: '', agree: '', exclude: '', boxes: '', ids: '' });
+  Object.assign(S.filter, { station: '', season: '', batch: '', status: '', species: '', species_src: '', assignee: '', text: '', favorite: '', det: '', flag: '', agree: '', exclude: '', boxes: '', stay: '', ids: '' });
   $('#fText').value = '';
   renderFilters(); saveUi(); reloadList();
 }
@@ -426,7 +433,7 @@ function rowHtml(it, i) {
     <img class="thumb" loading="lazy" src="/api/items/${it.id}/thumb" alt="" onerror="this.style.visibility='hidden'">
     <span class="name">${it.favorite ? '<span class="star">★</span>' : ''}${it.train_exclude ? `<span class="excl" title="${esc(t('det_excluded'))}">🚫</span>` : ''}${it.kind === 'image' ? '🖼 ' : ''}${esc(it.name)}${it.missing ? (LANG === 'ja' ? ' ！' : ' !') : ''}${tc}</span>
     <span class="badge">${esc(badgeText(it))}</span>
-    <span class="sub">${esc(it.station || '')}${it.station ? ' · ' : ''}${it.datetime_corrected ? `<span class="dtc" title="${esc(it.datetime || '')}">⏱ ${esc(it.datetime_corrected)}</span>` : esc(it.datetime || '')}${it.det_state === 1 ? ` · <span class="nbox" title="${esc(t('boxes_n_tip'))}">${esc(t('boxes_n'))} ${it.n_boxes || 0}</span>` : ''}${it.note ? ' · ' + esc(it.note) : ''}</span>
+    <span class="sub">${typeof stayRowHtml === 'function' ? stayRowHtml(it) : ''}${esc(it.station || '')}${it.station ? ' · ' : ''}${it.datetime_corrected ? `<span class="dtc" title="${esc(it.datetime || '')}">⏱ ${esc(it.datetime_corrected)}</span>` : esc(it.datetime || '')}${it.det_state === 1 ? ` · <span class="nbox" title="${esc(t('boxes_n_tip'))}">${esc(t('boxes_n'))} ${it.n_boxes || 0}</span>` : ''}${it.note ? ' · ' + esc(it.note) : ''}</span>
     <span class="jud">${sp || '<span class="info">—</span>'}</span></li>`;
 }
 /* 状態の札: 未確認のうち、判定が Timelapse / CSV から取り込んだものは「取り込み」、モデルのものは「AI 判定」 */
@@ -699,6 +706,7 @@ async function toggleExclude() {
 // ---------- 対象を開く ----------
 async function openItem(id, index) {
   if (S.busy) return;
+  if (typeof stayCanLeave === 'function' && !stayCanLeave()) return;      // 有効範囲を直している途中なら終える（もう保存してある）。滞在時間の入力は、ここで保存する
   const token = ++S.playToken;
   S.cur = { id }; S.curIndex = (index != null && index >= 0) ? index : S.curIndex;
   renderWindow(true);
@@ -713,6 +721,7 @@ async function openItem(id, index) {
   loadJudgement(d);
   loadBoxes(d);
   loadCrops(d);
+  if (typeof stayOpen === 'function') stayOpen(d);      // 有効範囲と、滞在時間の手動計測（右の欄に出しているときだけ読む）
   await showMedia(d, token);
 }
 function renderItemHead(d) {
@@ -819,6 +828,7 @@ function startJobsPolling() { clearInterval(S.jobsTimer); S.jobsTimer = setInter
 async function openProjectPath(path, create, kind) {
   // 返り値: 開けたら true。失敗（フォルダがない、など）は toast に出して false（「プロジェクトを開く」の窓はそのまま残り、やり直せる）
   if (!path) return false;
+  if (typeof stayBeforeProject === 'function' && !await stayBeforeProject()) return false;      // 滞在時間の入力の途中のものを、いまのプロジェクトに保存してから
   showOverlay(t('loading'));
   try {
     const r = await api('/api/project/open', { path, create: !!create, kind: kind || undefined });
@@ -887,7 +897,7 @@ function wire() {
   $('#btnMerge').onclick = () => S.project && mergeDialog();
   $('#btnSettings').onclick = () => settingsDialog();
   $('#jobInfo').onclick = () => jobsDialog();
-  $('#btnLang').onclick = async () => { const lang = LANG === 'ja' ? 'en' : 'ja'; S.settings = await api('/api/settings', { language: lang }); LANG = lang; applyLang(); renderFilters(); renderWindow(true); renderCounts(); renderTree(); if (S.cur) { renderItemHead(S.cur); renderSpeciesPanel(); renderFieldsPanel(); } renderTarget(); };
+  $('#btnLang').onclick = async () => { const lang = LANG === 'ja' ? 'en' : 'ja'; S.settings = await api('/api/settings', { language: lang }); LANG = lang; applyLang(); renderFilters(); renderWindow(true); renderCounts(); renderTree(); if (S.cur) { renderItemHead(S.cur); renderSpeciesPanel(); renderFieldsPanel(); } renderTarget(); if (typeof renderStay === 'function') { renderStay(); stayConfirmLabel(); if (AE.on) aeButtons(); } };
   $('#btnQuit').onclick = quitApp;
   ['fStation', 'fSeason', 'fBatch', 'fStatus', 'fAssignee'].forEach(id => {
     $('#' + id).addEventListener('change', () => { S.filter[id.slice(1).toLowerCase()] = $('#' + id).value; saveUi(); reloadList(); });
@@ -903,7 +913,7 @@ function wire() {
   // 絞り込みの欄で選んだあと、フォーカスを欄に残さない（残ると、Space・矢印・Ctrl+A などのキーが欄に取られて、再生や一覧の選択に届かない）
   document.querySelectorAll('.list-tools select, .list-tools input[type=checkbox]').forEach(el => el.addEventListener('change', () => el.blur()));
   $('#fFav').addEventListener('change', () => { S.filter.favorite = $('#fFav').checked ? '1' : ''; saveUi(); reloadList(); });
-  $('#fDet').addEventListener('change', () => { const v = $('#fDet').value; S.filter.flag = v === 'low' ? 'low' : ''; S.filter.exclude = v === 'excl' ? '1' : ''; S.filter.boxes = v.startsWith('box:') ? v.slice(4) : ''; S.filter.agree = v.startsWith('cmp:') ? v.slice(4) : ''; S.filter.det = (v === 'low' || v === 'excl' || v.startsWith('cmp:') || v.startsWith('box:')) ? '' : v; saveUi(); reloadList(); });
+  $('#fDet').addEventListener('change', () => { const v = $('#fDet').value; S.filter.flag = v === 'low' ? 'low' : ''; S.filter.exclude = v === 'excl' ? '1' : ''; S.filter.boxes = v.startsWith('box:') ? v.slice(4) : ''; S.filter.agree = v.startsWith('cmp:') ? v.slice(4) : ''; S.filter.stay = v.startsWith('stay:') ? v.slice(5) : ''; S.filter.det = (v === 'low' || v === 'excl' || v.startsWith('cmp:') || v.startsWith('box:') || v.startsWith('stay:')) ? '' : v; saveUi(); reloadList(); });
   let textTimer = null;
   $('#fText').addEventListener('input', () => { clearTimeout(textTimer); textTimer = setTimeout(() => { S.filter.text = $('#fText').value.trim(); saveUi(); reloadList(); }, 300); });
   $('#sortSel').addEventListener('change', () => { S.sort = $('#sortSel').value; saveUi(); reloadList(); });
@@ -913,7 +923,7 @@ function wire() {
   $('#btnAgree').onclick = () => S.project && evalDialog({});
   $('#btnExcl').onclick = toggleExclude;
   $('#viewWrap').addEventListener('contextmenu', e => {      // 再生の画面を右クリック: いま開いている対象に（選択に入っていれば選択全部に）同じ品書き
-    if (!S.cur || (typeof BE !== 'undefined' && BE.on)) return;
+    if (!S.cur || (typeof BE !== 'undefined' && BE.on) || (typeof AE !== 'undefined' && AE.on)) return;
     e.preventDefault();
     showCtxMenu(e.clientX, e.clientY, S.cur.id, S.curIndex, S.cur);
   });
@@ -923,6 +933,7 @@ function wire() {
   wirePlayer();
   wireCrops();
   wireJudge();
+  if (typeof wireStay === 'function') wireStay();
 }
 function inInput(e) { const tg = e.target; return tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA' || tg.tagName === 'SELECT' || tg.isContentEditable); }
 /* 文字を打つ欄か（Ctrl+A で、その欄の文字を全部選ぶのが正しい所）。チェック・つまみ・選ぶ欄（select）・ボタンは違う */
@@ -943,6 +954,7 @@ function onKey(e) {
   if (modalOpen()) { if (e.key === 'Escape') { closeModal(); e.preventDefault(); } return; }
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && inInput(e)) { e.preventDefault(); confirmAndNext(); return; }
   if (inInput(e)) { if (e.key === 'Escape') e.target.blur(); return; }
+  if (typeof stayKey === 'function' && stayKey(e)) return;      // 「滞在時間」を出している間の動画: Shift+Enter = いまの再生位置を記録（侵入 → 退出）。ほかのキーの意味は変えない（stay.js）
   const k = e.key;
   if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'z') { e.preventDefault(); undoLast(); return; }
   if (k === 'Escape' && S.picked.size) { e.preventDefault(); clearSelection(true); return; }
@@ -967,6 +979,7 @@ function onKey(e) {
 }
 async function quitApp() {
   if (!await confirmModal(t('quit'), `<div>${esc(t('quit_q'))}</div>`, t('quit'), true)) return;
+  if (typeof manualFlush === 'function') { try { await areaEditEnd(); await manualFlush(); } catch (e) { /* 保存できなくても終了する */ } }      // 有効範囲と滞在時間の、入力の途中のものを保存してから
   try { await api('/api/quit', {}); } catch (e) { /* 止まるときに切れる */ }
   clearInterval(S.jobsTimer);
   document.body.innerHTML = `<div class="bye">${esc(t('bye'))}</div>`;

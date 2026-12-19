@@ -602,6 +602,42 @@ def main() -> int:
         plan = api.get("/api/train/plan")
         check(plan.get("n_verified") == n_saved == len(rows), "all labels are saved", f"{plan.get('n_verified')} verified, {plan.get('n_ready')} usable for training")
 
+        say("Step 6b. Effective area and staying time (drawn and measured by hand; saved through the interface API)")
+        vids = [x for x in rows if x["kind"] == "video"]
+        by_folder: dict[str, list] = {}
+        for x in vids:
+            by_folder.setdefault(x["rel_path"].rsplit("/", 1)[0], []).append(x)
+        pair = next((v for v in by_folder.values() if len(v) >= 2), None)
+        if check(pair is not None, "a station with two or more videos is available"):
+            va, vb = pair[0], pair[1]
+            tri = [[0.2, 0.9], [0.5, 0.3], [0.8, 0.9]]
+            r = api.post(f"/api/items/{va['id']}/area", {"polygon": tri, "t_sec": 0.2})
+            check((r.get("area") or {}).get("polygon") == tri and r.get("n_videos", 0) >= 2, "the effective area is saved for the station", f"{r.get('n_videos')} videos")
+            got = api.get(f"/api/items/{vb['id']}/stay").get("area") or {}
+            check(got.get("rel_path") == va["rel_path"] and not got.get("own"), "another video of the station shows the same area")
+            r = api.post(f"/api/items/{vb['id']}/stay", {"passes": [{"start_sec": 0.2, "end_sec": 1.0, "censored": 1}], "entries": 2})
+            check(r.get("stay_state") == 1 and abs((r.get("stay_sec") or 0) - 0.8) < 1e-6, "entry, exit, censoring and the number of entries are saved")
+            tag = api.get("/api/state").get("export_tag") or ""
+            r = api.post("/api/export/csv", {"path": os.path.join(work, "stay_check.csv")})
+            with open(r["path"], encoding="utf-8-sig", newline="") as fh:
+                srows = list(csv.DictReader(fh))
+            cols = ["StayIn_s", "StayOut_s", "StayCensored", "Stay_s", "StayEntries"]
+            mine = [x for x in srows if x["Path"] == vb["rel_path"]]
+            check(list(srows[0].keys())[-5:] == cols and len(mine) == 1 and [mine[0][c] for c in cols] == ["0.20", "1.00", "1", "0.80", "2"],
+                  "the CSV export carries the staying time in its last five columns", ", ".join(mine[0][c] for c in cols) if mine else "")
+            r = api.post("/api/export/stay", {"path": os.path.join(work, "stay_export")})
+            ar = r.get("areas") or {}
+            names = sorted(os.listdir(os.path.join(work, "stay_export")))
+            check(bool(tag) and os.path.basename(r.get("passes") or "") == f"{tag}staytime_passes.csv" and f"{tag}staytime_videos.csv" in names and f"{tag}areas.csv" in names,
+                  "the staying-time export is written with the season in the file names", ", ".join(names))
+            check(ar.get("n") == 1 and ar.get("images") == 1 and not ar.get("image_failed"), "the frame of the effective area is written as a still image (ffmpeg)",
+                  f"{ar.get('images')} of {ar.get('n')}")
+            api.post(f"/api/items/{vb['id']}/stay", {"passes": []})          # 片付ける（このあとの手順の CSV の列を、これまでと同じにしておく）
+            api.post(f"/api/items/{va['id']}/area", {"delete": True})
+            r = api.post("/api/export/csv", {"path": os.path.join(work, "stay_check.csv")})
+            with open(r["path"], encoding="utf-8-sig", newline="") as fh:
+                check(not (set(cols) & set(next(csv.reader(fh)))), "without measurements the CSV keeps its usual columns")
+
         say("Step 7. Retraining (lightweight classifier) and classification with the retrained model")
         t0 = time.time()
         api.post("/api/train/start", {"kind": "A", "name": "e2e_A", "train_min_per_class": 2, "device": a.device})

@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from aiohttp import web
 
-from . import APP_ID, APP_NAME, BUILD, BUILD_TIME, VERSION, camtrapdp, cross, detect, dialogs, export as export_mod, judge, media, merge as merge_mod, repro, scan as scan_mod, spot, station, taxa as taxa_mod, timelapse, train, yolo
+from . import APP_ID, APP_NAME, BUILD, BUILD_TIME, VERSION, camtrapdp, cross, detect, dialogs, export as export_mod, judge, media, merge as merge_mod, repro, scan as scan_mod, spot, station, stay as stay_mod, taxa as taxa_mod, timelapse, train, yolo
 from .config import APP_DIR, DATA_DIR, STATIC_DIR, Settings, State, edition
 from . import lang
 from .lang import T
@@ -351,6 +351,7 @@ class Session:
             d["fields"] = self.project.fields.to_dict()
             d["conflicts_n"] = len(json.loads(self.project.db.get_meta("conflicts") or "{}"))
             d["last_item"] = self.state.last_item.get(self.project.dir)
+            d["export_tag"] = export_mod.season_tag(self.project)      # 書き出すファイルの名前の前に付ける「<調査回>_」
         return d
 
     def jobs_status(self) -> dict:
@@ -407,7 +408,7 @@ async def _body(request) -> dict:
     return json.loads(text) if text.strip() else {}
 
 
-FILTER_KEYS = ("station", "season", "folder", "folder_prefix", "status", "kind", "species", "species_src", "date_from", "date_to", "assignee", "flag", "missing", "text", "include_missing", "favorite", "corrected", "det", "agree", "exclude", "boxes", "batch", "ext", "adv")
+FILTER_KEYS = ("station", "season", "folder", "folder_prefix", "status", "kind", "species", "species_src", "date_from", "date_to", "assignee", "flag", "missing", "text", "include_missing", "favorite", "corrected", "det", "agree", "exclude", "boxes", "batch", "ext", "stay", "adv")
 
 
 def _conv_mode(conv):
@@ -1501,12 +1502,39 @@ def make_app(session: Session) -> web.Application:
         p = S.need()
         b = await _body(request)
         f = _filters(b.get("filters") or {})
-        path = b.get("path") or os.path.join(p.dir, "exports", "trapnote_export.csv")
-        res = await io(export_mod.export_csv, p, path, f, S.settings.get("language", "ja"), not b.get("judged_only"))
+        path = b.get("path") or os.path.join(p.dir, "exports", f"{export_mod.season_tag(p)}trapnote_export.csv")
+        # 滞在時間の列: 「滞在時間」を出して使っている人の CSV には、まだ測っていないプロジェクトでも入れる（調査回ごとの CSV の列がそろうように）。それ以外は、計測があるプロジェクトだけ
+        res = await io(export_mod.export_csv, p, path, f, S.settings.get("language", "ja"), not b.get("judged_only"), True if S.settings.get("stay_panel") else None)
         if b.get("records"):
             rp = os.path.splitext(path)[0] + "_records.csv"
             res["records"] = await io(export_mod.export_records_csv, p, rp, f)
         return jr(res)
+
+    # ---- 有効範囲の枠と、滞在時間の手動計測（trapnote/stay.py。areacheck から移した機能） ----
+    async def item_stay(request):
+        p = S.need()
+        return jr(await io(stay_mod.item_stay, p.db, int(request.match_info["id"])))
+
+    async def item_stay_save(request):
+        p = S.need()
+        b = await _body(request)
+        return jr(await io(stay_mod.save_stay, p.db, int(request.match_info["id"]), b, user()))
+
+    async def item_area_save(request):
+        p = S.need()
+        b = await _body(request)
+        iid = int(request.match_info["id"])
+        if b.get("delete"):
+            return jr(await io(stay_mod.delete_area, p.db, iid))
+        return jr(await io(stay_mod.save_area, p.db, iid, b, user()))
+
+    async def export_stay(request):
+        p = S.need()
+        b = await _body(request)
+        dest = norm(b.get("path") or os.path.join(p.dir, "exports", "staytime"))
+        ffmpeg, _ = media.find_ffmpeg(S.settings.get("ffmpeg_path", ""))
+        return jr(await io(stay_mod.export, p, dest, _filters(b.get("filters") or {}), bool(b.get("include_unmeasured")),
+                           b.get("areas", True) is not False, b.get("stills", True) is not False, ffmpeg))
 
     async def export_md_json(request):
         p = S.need()
@@ -2106,6 +2134,10 @@ def make_app(session: Session) -> web.Application:
     r.add_post("/api/cross/export_list", cross_export_list)
     r.add_post("/api/cross/copy", cross_copy)
     r.add_post("/api/export/md_json", export_md_json)
+    r.add_get("/api/items/{id}/stay", item_stay)
+    r.add_post("/api/items/{id}/stay", item_stay_save)
+    r.add_post("/api/items/{id}/area", item_area_save)
+    r.add_post("/api/export/stay", export_stay)
     r.add_post("/api/detect/plan", detect_plan)
     r.add_post("/api/detect/start", detect_start)
     r.add_post("/api/detect/stop", detect_stop)

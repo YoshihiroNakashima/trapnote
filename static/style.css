@@ -30,7 +30,9 @@ main { display: grid; grid-template-columns: var(--left-w) minmax(0, 1fr) var(--
 #splitLeft { left: calc(var(--left-w) - 3px); }
 #splitRight { right: calc(var(--right-w) - 3px); }
 #listPane { position: relative; }
-#splitTree { position: absolute; left: 0; right: 0; height: 7px; top: calc(var(--tree-h) - 3px); z-index: 5; cursor: row-resize; }
+/* フォルダの木の下の境界: 木のすぐ下に置く（木の高さは中身で決まり、--tree-h は上限）。以前は上から --tree-h の所に絶対位置で置いていたので、フォルダが少なくて木が低いときに、
+   一覧の途中に見えない帯（7px）が重なり、そこを押しても行を選べなかった（確認事項 175 回目） */
+#splitTree { position: relative; flex: none; height: 7px; margin: -4px 0 -3px; z-index: 5; cursor: row-resize; }
 #splitTree:hover, #splitTree.on { background: rgba(59,91,219,.18); }
 body.resizing { user-select: none; cursor: col-resize; }
 body.resizing.rows { cursor: row-resize; }
@@ -98,7 +100,9 @@ li.item .tc { color: var(--accent); }
 #viewOverlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 24px; color: #fff; font-size: 16px; background: rgba(0,0,0,.35); pointer-events: none; }
 #viewOverlay .sub { font-size: 13px; opacity: .85; margin-top: 6px; }
 #videoBar { display: flex; align-items: center; gap: 6px; padding: 6px 10px; background: #fff; border-top: 1px solid var(--border); flex-wrap: wrap; }
-#vbSlider { flex: 1; min-width: 120px; }
+#vbSliderWrap { flex: 1; min-width: 120px; position: relative; display: flex; align-items: center; }
+#vbSlider { flex: 1; min-width: 0; width: 100%; margin: 0; }
+#stayBand { position: absolute; left: 0; right: 0; bottom: -5px; width: 100%; height: 4px; pointer-events: none; }      /* 進み具合の棒の下: 手動計測の通過の区間（stay.js） */
 #vbInfo { min-width: 0; font-variant-numeric: tabular-nums; }
 .vb-opt { font-size: 12px; white-space: nowrap; display: inline-flex; align-items: center; gap: 2px; }
 button.spd { padding: 3px 7px; }
@@ -552,3 +556,60 @@ details.ex-card[open] > summary { background: #e7edff; border-radius: 8px 8px 0 
 .ex-script-out div { margin: 2px 0; overflow-wrap: anywhere; }
 /* 「データの書き出し」の窓の、再現用のスクリプトのカードの印 */
 .ex-b-script { background: #a16207; }
+
+/* ---- 有効範囲と、滞在時間の手動計測（stay.js。確認事項 175・177 回目） ---- */
+#btnStay.active { background: #eef2ff; border-color: #3b5bdb; color: #2a44b0; }
+.box.stay { border-left: 4px solid #e0a100; }
+.box.stay.st-mode { border-left-color: #e8590c; box-shadow: 0 0 0 2px #ffc078; background: #fffaf3; }      /* 滞在時間の入力に入っている間（Enter が時刻の記録になっている） */
+.box.stay.st-flash { animation: stFlash 1.2s ease-out; }
+@keyframes stFlash { 0% { background: #ffe3bf; } 100% { background: #fffaf3; } }
+.box.stay .st-badge { font-size: 11px; font-weight: 600; color: #fff; background: #e8590c; border-radius: 3px; padding: 0 6px; }
+.box.stay .st-color { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+.box.stay .st-color input { width: 26px; height: 20px; padding: 0; border: 1px solid var(--border); border-radius: 3px; background: #fff; cursor: pointer; }
+.box.stay .st-line { font-size: 12px; margin: 2px 0; }
+.box.stay .st-line b { margin-right: 6px; }
+.box.stay .st-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 4px 0; font-size: 12px; }
+.box.stay .st-warn { font-size: 12px; color: #8a5a00; background: #fff8e1; border: 1px solid #f0d58a; border-radius: 3px; padding: 2px 6px; margin: 2px 0; }
+.box.stay #stManual { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 6px; }
+.box.stay #stManual:empty { display: none; }
+.box.stay .st-mhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; }
+.box.stay .st-mhead kbd { font-size: 11px; }
+table.st-tbl { width: 100%; border-collapse: collapse; font-size: 12px; margin: 4px 0; }
+table.st-tbl th { color: var(--muted); font-weight: 500; text-align: left; padding: 1px 3px; white-space: nowrap; }
+table.st-tbl td { padding: 1px 3px; border-bottom: 1px solid #e4e6ea; font-variant-numeric: tabular-nums; }
+table.st-tbl input { font: inherit; font-size: 12px; width: 100%; min-width: 44px; padding: 2px 4px; border: 1px solid var(--border); border-radius: 3px; background: #fff; }
+table.st-tbl select { font: inherit; font-size: 12px; max-width: 110px; padding: 1px 2px; border: 1px solid var(--border); border-radius: 3px; background: #fff; }
+table.st-tbl select[data-f=cens] { min-width: 40px; }
+table.st-tbl select[data-f=cens].on { background: #f1e8fd; border-color: #7c3aed; color: #5b21b6; font-weight: 600; }      /* 打ち切り 1（いま入れた欄の色とは別の色） */
+table.st-tbl input.hit, table.st-tbl select.hit, .box.stay input.st-ent.hit { border-color: #e8590c; box-shadow: 0 0 0 2px #ffc078; background: #fff4e6; font-weight: 600; }      /* いま Enter で入れた欄・来た欄 */
+table.st-tbl select[data-f=cens].on.hit { border-color: #e8590c; background: #f1e8fd; }
+table.st-tbl td.ng { color: var(--danger); font-weight: 600; }
+table.st-tbl button { padding: 0 6px; font-size: 11px; }
+.box.stay .st-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; margin: 2px 0; }
+.box.stay .st-entries { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; margin: 6px 0 4px; padding-top: 6px; border-top: 1px dashed var(--border); }
+.box.stay input.st-ent { font: inherit; font-size: 12px; width: 60px; padding: 2px 4px; border: 1px solid var(--border); border-radius: 3px; background: #fff; }
+.box.stay .st-entsp { display: inline-flex; align-items: center; gap: 4px; }
+.box.stay .st-next { margin-top: 2px; }
+.box.stay .st-status { margin-left: 8px; }
+#stayChip { position: absolute; top: 8px; left: 8px; max-width: calc(100% - 16px); padding: 4px 10px; border-radius: 4px; background: rgba(20,20,20,.72); color: #fff; font-size: 13px; pointer-events: none; z-index: 3; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+#stayChip.hidden { display: none; }
+#stayChip .rec { padding: 0 6px; border-radius: 3px; background: #2f6fed; }
+#areaTools { gap: 4px; }
+#areaTools b { margin-right: 2px; }
+#aeStatus { margin-left: 4px; }
+li.item .st-mark { color: #1a5fb4; }
+li.item .st-mark.none { color: #5b2a86; }
+li.item .st-mark.area { color: #8a5a00; }
+.ex-b-stay { background: #b7791f; }
+#keysStay { margin-top: 4px; }
+
+/* ---- 「＋ 項目」の窓: 必須の欄を見分けられるように（確認事項 176 回目） ---- */
+.fd-add .form-row label .as-req { font-size: 11px; font-weight: normal; padding: 0 5px; border: 1px solid #e3a8a3; border-radius: 8px; background: #fff1f0; white-space: nowrap; }
+.fd-add input.need { border-color: #e0a100 !important; background: #fffbea; box-shadow: inset 3px 0 0 #e0a100; }      /* 必須で、まだ空の欄 */
+.fd-add select.bad { border-color: var(--danger) !important; background: #fff1f1; }
+.fd-add .help.fd-needmsg { color: #8a5a00; }
+.fd-add .modal-actions { align-items: center; }
+.fd-need { margin-right: auto; font-size: 12px; color: var(--danger); text-align: left; }
+.fd-table input.bad { border-color: var(--danger) !important; background: #fff1f1; outline: 1px solid var(--danger); }
+.fld.fld-new, .repwrap.fld-new { animation: fldNew 4s ease-out; border-radius: 4px; }
+@keyframes fldNew { 0%, 55% { background: #fff3bf; box-shadow: 0 0 0 2px #f0c040; } 100% { background: transparent; box-shadow: 0 0 0 2px transparent; } }

@@ -14,6 +14,7 @@ from . import VERSION
 from .db import Database, now_iso
 from .judge import _apply_state, item_state, update_agree
 from .paths import rel_key, safe_name
+from . import stay as stay_mod
 from .lang import T
 
 log = logging.getLogger(__name__)
@@ -24,13 +25,14 @@ def export_judgements(project, path: str | None, by: str, f: dict | None = None)
     db = project.db
     from .judge import build_where
     where, p = build_where(dict(f or {}, include_missing=True))
-    rows = db.q(f"SELECT id, rel_path, size, duration, status FROM items WHERE {where} AND (status != 'new' OR favorite = 1 OR time_offset_sec IS NOT NULL)", p)
+    rows = db.q(f"SELECT id, rel_path, size, duration, status FROM items WHERE {where} AND (status != 'new' OR favorite = 1 OR time_offset_sec IS NOT NULL OR stay_state != 0 OR area_state = 1)", p)
     items = []
     for r in rows:
         st = item_state(db, r["id"])
         ex = db.q1("SELECT favorite, datetime_corrected, time_offset_sec, time_note FROM items WHERE id=?", (r["id"],))
         items.append(dict(rel_path=r["rel_path"], size=r["size"], duration=r["duration"], favorite=int(ex["favorite"] or 0),
-                          datetime_corrected=ex["datetime_corrected"], time_offset_sec=ex["time_offset_sec"], time_note=ex["time_note"], **st))
+                          datetime_corrected=ex["datetime_corrected"], time_offset_sec=ex["time_offset_sec"], time_note=ex["time_note"], **st,
+                          **stay_mod.export_state(db, r["id"])))      # 有効範囲（area）と、滞在時間の手動計測（stay）。あるものだけ
     if not path:
         stamp = datetime.now().strftime("%Y%m%d_%H%M")
         path = os.path.join(project.dir, "exports", f"judgements_{safe_name(by or 'user')}_{stamp}.json")
@@ -66,6 +68,7 @@ def import_judgements(project, path: str, by: str) -> dict:
         stemmap[stem] = None if stem in stemmap else (r["id"], None, r["duration"])
     known = project.species.by_code()
     n_applied = n_kept = n_conflict = n_missing = n_same = 0
+    n_area = n_stay = 0
     conflicts = json.loads(db.get_meta("conflicts") or "{}")
     with db.tx() as c:
         for e in data.get("items", []):
@@ -89,6 +92,8 @@ def import_judgements(project, path: str, by: str) -> dict:
                     from .media import shift_dt
                     c.execute("UPDATE items SET datetime_corrected=?, time_offset_sec=?, time_note=? WHERE id=?",
                               (shift_dt(mine_off[1], e["time_offset_sec"]), int(e["time_offset_sec"]), e.get("time_note"), iid))
+            a_, s_ = stay_mod.import_state(c, iid, e)          # 有効範囲と、滞在時間の手動計測（こちらにないもの・新しいものを取り込む）
+            n_area += a_; n_stay += s_
             mine = item_state(db, iid)
             theirs = dict(status=e.get("status") or "new", verified_by=e.get("verified_by"), verified_at=e.get("verified_at"),
                           note=e.get("note") or "", assignee=mine.get("assignee") or e.get("assignee"), flag=e.get("flag"),
@@ -117,7 +122,7 @@ def import_judgements(project, path: str, by: str) -> dict:
                       (iid, now_iso(), "merge", by, json.dumps(mine, ensure_ascii=False), json.dumps(theirs, ensure_ascii=False)))
     db.set_meta("conflicts", json.dumps(conflicts, ensure_ascii=False))
     update_agree(db)
-    return dict(applied=n_applied, kept=n_kept, same=n_same, conflicts=n_conflict, missing=n_missing, total=len(data.get("items", [])),
+    return dict(applied=n_applied, kept=n_kept, same=n_same, conflicts=n_conflict, missing=n_missing, total=len(data.get("items", [])), areas=n_area, stay=n_stay,
                 by=data.get("by"), exported_at=data.get("exported_at"))
 
 

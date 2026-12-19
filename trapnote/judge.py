@@ -166,6 +166,19 @@ def build_where(f: dict) -> tuple[str, list]:
         w.append("items.status = 'verified' AND items.det_state = 1 AND items.cls_state = 1 AND COALESCE(json_extract(items.cls_json, '$.n_crops'), 0) > 0 AND items.train_exclude = 0 "
                  "AND NOT EXISTS (SELECT 1 FROM judgements j WHERE j.item_id = items.id AND j.species = 'unknown') "
                  "AND EXISTS (SELECT 1 FROM judgements j WHERE j.item_id = items.id AND j.species NOT IN ('human', 'vehicle', 'area', 'unknown'))")
+    sy = f.get("stay")                       # 滞在時間の手動計測と有効範囲の枠（trapnote/stay.py）: todo（未計測の動画）/ done（計測済み。侵入なしも）/ passes（通過あり）/ none（侵入なし）/ area（枠を描いた対象）/ noarea（同じフォルダに枠がない動画）
+    if sy == "todo":
+        w.append("items.kind = 'video' AND items.stay_state = 0")
+    elif sy == "done":
+        w.append("items.stay_state != 0")
+    elif sy == "passes":
+        w.append("items.stay_state = 1")
+    elif sy == "none":
+        w.append("items.stay_state = 2")
+    elif sy == "area":
+        w.append("items.area_state = 1")
+    elif sy == "noarea":
+        w.append("items.kind = 'video' AND NOT EXISTS (SELECT 1 FROM areas a JOIN items s ON s.id = a.item_id WHERE s.folder = items.folder)")
     if f.get("missing") in (True, "1", 1, "true"):
         w.append("items.missing = 1")
     elif not f.get("include_missing"):
@@ -192,7 +205,7 @@ def order_sql(sort: str, desc: bool) -> tuple[str, str]:
 
 # ---------- 一覧 ----------
 ROW_COLS = ("id, rel_path, name, kind, folder, season, station, datetime, datetime_source, duration, width, height, "
-            "status, verified_by, assignee, missing, meta_state, flag, note, det_state, cls_state, favorite, datetime_corrected, time_offset_sec, auto_json, agree, recheck, train_exclude, n_boxes")
+            "status, verified_by, assignee, missing, meta_state, flag, note, det_state, cls_state, favorite, datetime_corrected, time_offset_sec, auto_json, agree, recheck, train_exclude, n_boxes, stay_state, stay_sec, area_state")
 
 
 def _parse_auto(r: dict) -> None:
@@ -332,13 +345,14 @@ def facets(db: Database) -> dict:
     # 件数はまとめて 1 回の走査で数える（数十万件のプロジェクトでも 1 秒以内に）
     one = db.q1("SELECT COUNT(*), SUM(status='new'), SUM(status='auto'), SUM(status='verified'), SUM(meta_state=0), SUM(favorite=1), "
                 "SUM(datetime_corrected IS NOT NULL), SUM(det_state=1), SUM(flag='low'), SUM(agree=1), SUM(agree=2), SUM(agree=3), "
-                "SUM(auto_json IS NOT NULL), SUM(recheck=1), SUM(train_exclude=1) FROM items NOT INDEXED WHERE missing=0")   # 索引経由より表の走査が速い
+                "SUM(auto_json IS NOT NULL), SUM(recheck=1), SUM(train_exclude=1), SUM(stay_state=1), SUM(stay_state=2), SUM(area_state=1) FROM items NOT INDEXED WHERE missing=0")   # 索引経由より表の走査が速い
     v = [int(x or 0) for x in one]
     total = v[0]
     counts = {k: n for k, n in (("new", v[1]), ("auto", v[2]), ("verified", v[3])) if n}
     meta_pending, favorites, corrected, det_done, low = v[4], v[5], v[6], v[7], v[8]
     agree = {1: v[9], 2: v[10], 3: v[11]}
     auto_n, recheck_n, excluded = v[12], v[13], v[14]
+    stay = dict(done=v[15], none=v[16], areas=v[17])      # 滞在時間の手動計測（通過あり・侵入なし）と、有効範囲の枠の数
     missing = int(db.scalar("SELECT COUNT(*) FROM items WHERE missing=1") or 0)
     batches = [r[0] for r in db.q("SELECT DISTINCT batch FROM items WHERE batch IS NOT NULL AND batch != '' ORDER BY batch")]
     sp_counts = {r[0]: r[1] for r in db.q("SELECT species, COUNT(DISTINCT item_id) FROM judgements GROUP BY species")}
@@ -348,7 +362,7 @@ def facets(db: Database) -> dict:
                   db.q("SELECT COALESCE(station,''), COUNT(*), SUM(status='verified') FROM items WHERE missing=0 GROUP BY station ORDER BY station")]
     return dict(stations=stations, seasons=seasons, assignees=assignees, batches=batches, counts=counts, total=total, missing=missing,
                 meta_pending=meta_pending, species_counts=sp_counts, by_station=by_station, folders=folders, favorites=favorites, corrected=corrected,
-                det_done=det_done, low=low, agree=dict(match=agree.get(1, 0), partial=agree.get(2, 0), mismatch=agree.get(3, 0), auto=auto_n, rechecked=recheck_n), excluded=excluded)
+                det_done=det_done, low=low, agree=dict(match=agree.get(1, 0), partial=agree.get(2, 0), mismatch=agree.get(3, 0), auto=auto_n, rechecked=recheck_n), excluded=excluded, stay=stay)
 
 
 # ---------- 詳細と判定 ----------
