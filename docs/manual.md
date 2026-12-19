@@ -242,7 +242,7 @@ For a new project, the window "Choose the station folder" opens after the folder
 
 The species shown in the right-hand panel, and the species that Auto ID can assign, come from the species list. Auto ID assigns only species marked "Use" in the list; other animals become "Unknown". Register the species that can occur at your study site before running Auto ID.
 
-- A project created with the Japanese screen starts with 31 entries, mainly Japanese mammals.
+- A project created with the Japanese screen starts with 31 entries, mainly Japanese mammals. "Bird (species not determined)" is also enabled from the start.
 - A project created with the English screen starts with no species ("Empty", "Human", "Vehicle", "Area" and "Unknown" are always there). The country of the study area is not set either.
 
 1. Click "Register species" on the toolbar.

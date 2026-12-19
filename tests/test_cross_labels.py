@@ -66,7 +66,12 @@ def test_label_map_on_csv(tmp_path):
         assert by["AngleChange"]["current"] is None and cand["n_unresolved"] == 1
         assert cand["rows"][0]["label"] == "AngleChange"      # 要選択が先
         assert by["Deer"]["n"] == 2 * (len(rows) // len(LABELS))
-        # 対応表: キジは鳥類、ヒヨドリは不明、AngleChange は使わない。bird は「使わない」だったのが「使う」になる
+        # 対応表: キジは鳥類、ヒヨドリは不明、AngleChange は使わない。「使わない」にしてある種（ここでは bird）は「使う」になる
+        # （鳥類（種不明）は、既定の一覧で、はじめから「使う」になった。ここでは「使わない」にしてから確かめる）
+        assert p.species.by_code()["bird"]["enabled"]
+        for row in p.species.rows:
+            if row["code"] == "bird":
+                row["enabled"] = 0
         assert not p.species.by_code()["bird"]["enabled"]
         r = cross.set_label_map(p, {"Kiji": "bird", "hiyodori": "unknown", "AngleChange": ""})
         assert r["n"] == 3 and p.species.by_code()["bird"]["enabled"]
