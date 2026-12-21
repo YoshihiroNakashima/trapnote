@@ -1,0 +1,273 @@
+# TrapNote の配布ファイルを作り、GitHub のリリースの下書き（Draft）に添える。手で流したときだけ動く（Actions のページの「Run workflow」）。
+#   Windows 用のインストーラ: installer/build_installer.py で作り、作ったインストーラを、その場で画面なしで入れて確かめる
+#   Mac 用の zip: installer/build_mac_zip.py で作る（中身の照合用の値 contents-sha256 を、説明と注記に出す。
+#                 「macOS package」の注記の値と同じなら、そこで入れて動かしたものと、中身は同じ）
+# もとにするソースコード:
+#   入力のタグ（v0.5.0 など）がもうあれば、そのタグ。
+#   まだなければ、流すときに選んだブランチ（ふつうは main）の先頭。タグは、下書きを公開（Publish release）したときに、そのコミットにできる。
+#   git を使わずに、GitHub の画面だけで版を出せる。どちらの場合も、trapnote/__init__.py の VERSION がタグと合わないと、止まる。
+# 説明は、.github/release-notes/<タグ>.md があれば、それを使う（{{EXE}} {{SHA_EXE}} {{ZIP}} {{SHA_ZIP}} {{CONTENTS}} を、作ったファイルの値に置き換える）。
+# なければ、短い説明を作る。
+# できるのは下書きで、利用者には見えない。説明と中身を確かめてから、Releases のページで公開する。
+# 同じタグの下書きがもうあるときは、ファイルだけを入れ替える（説明は変えない）。公開済みのリリースには、手を付けない（止まる）。
+# タグができると（push しても、公開しても）、install.yml と mac-package.yml が、そのタグで、本物のモデルでの通しの確認を行う。
+name: release (draft)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "版のタグ（例: v0.5.0）。まだないタグなら、選んだブランチの先頭から作り、公開したときにタグができる"
+        required: true
+        type: string
+      draft:
+        description: "リリースの下書きを作る（外すと、配布ファイルを作って試すだけ）"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  source:
+    name: Source code
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.pick.outputs.sha }}
+      tagged: ${{ steps.pick.outputs.tagged }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick the commit to build from
+        id: pick
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::タグは v0.5.0 のような形にしてください（入力: $TAG）"
+            exit 1
+          fi
+          # 注釈つきのタグは「^{}」の行が、そのタグが指すコミット
+          sha=$(git ls-remote origin "refs/tags/$TAG^{}" | cut -f1)
+          if [ -z "$sha" ]; then sha=$(git ls-remote origin "refs/tags/$TAG" | cut -f1); fi
+          if [ -n "$sha" ]; then
+            tagged=true
+            git fetch --no-tags --depth 1 origin "$sha"
+            echo "タグ $TAG があります。そのコミット $sha から作ります"
+          else
+            tagged=false
+            sha="$GITHUB_SHA"
+            echo "タグ $TAG は、まだありません。$GITHUB_REF_NAME の先頭 $sha から作ります（タグは、公開したときにできます）"
+          fi
+          ver=$(git show "$sha:trapnote/__init__.py" | sed -n 's/^VERSION = "\([^"]*\)".*/\1/p')
+          if [ "v$ver" != "$TAG" ]; then
+            echo "::error::このソースコードの版（trapnote/__init__.py の VERSION）は $ver で、タグ $TAG と合いません"
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "tagged=$tagged" >> "$GITHUB_OUTPUT"
+          echo "::notice title=source ($TAG)::commit $sha | tag exists: $tagged | version $ver"
+
+  windows:
+    name: Windows installer
+    needs: source
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          python installer/build_installer.py --out dist
+          if ($LASTEXITCODE -ne 0) { throw "The installer could not be built" }
+          Get-ChildItem dist\*.exe | Format-Table Name, Length
+
+      # install.yml の「Install TrapNote with the installer (no interaction)」と同じ入れ方。公開するインストーラそのものを、ここで 1 回入れてみる
+      - name: Install with the installer (no interaction)
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem dist\TrapNote-Setup-*.exe | Select-Object -First 1).FullName
+          $p = Start-Process -FilePath $exe -ArgumentList '/silent', '/dir=C:\TrapNote', '/ownconda', '/lang=en' -PassThru
+          $null = $p.Handle
+          $log = 'C:\TrapNote\install.log'
+          $n = 0
+          while (-not $p.HasExited) {
+            Start-Sleep -Seconds 15
+            if (Test-Path $log) {
+              $lines = @(Get-Content $log -Encoding UTF8)
+              if ($lines.Count -gt $n) { $lines[$n..($lines.Count - 1)]; $n = $lines.Count }
+            }
+          }
+          if (Test-Path $log) {
+            $lines = @(Get-Content $log -Encoding UTF8)
+            if ($lines.Count -gt $n) { $lines[$n..($lines.Count - 1)] }
+          }
+          Write-Host "exit code of the installer: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "The installer failed" }
+
+      - name: Show what was installed
+        shell: pwsh
+        run: |
+          $py = 'C:\TrapNote\miniforge3\envs\trapnote\python.exe'
+          & $py --version
+          & $py -c "import sys; sys.path.insert(0, r'C:\TrapNote'); import trapnote; print(trapnote.APP_NAME, trapnote.VERSION)"
+          if ($LASTEXITCODE -ne 0) { throw "The installed program does not load" }
+          & $py -c "import torch, torchvision, aiohttp; print('torch', torch.__version__, '| torchvision', torchvision.__version__)"
+          if ($LASTEXITCODE -ne 0) { throw "The Python environment is not complete" }
+          $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'TrapNote.lnk'
+          if (-not (Test-Path $lnk)) { throw "The desktop icon was not created: $lnk" }
+          Write-Host "desktop icon: $lnk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: dist/TrapNote-Setup-*.exe
+          if-no-files-found: error
+
+  mac:
+    name: macOS package
+    needs: source
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+
+      - name: Build the macOS package
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 installer/build_mac_zip.py --out dist | tee dist-build.txt
+          mv dist-build.txt dist/mac-build.txt
+          ls -l dist
+          unzip -Z dist/TrapNote-*-macOS-apple-silicon.zip > "$RUNNER_TEMP/list.txt"
+          grep -E 'install-mac.command|start-mac.command' "$RUNNER_TEMP/list.txt"
+          test "$(grep -cE '^-rwx.*(install|start)-mac\.command' "$RUNNER_TEMP/list.txt")" = 2      # 2 つの台本に、実行の権限が付いている
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-package
+          path: |
+            dist/TrapNote-*-macOS-apple-silicon.zip
+            dist/mac-build.txt
+          if-no-files-found: error
+
+  draft:
+    name: Draft release
+    needs: [source, windows, mac]
+    if: ${{ inputs.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create the draft, or replace the files of the draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          SHA: ${{ needs.source.outputs.sha }}
+          TAGGED: ${{ needs.source.outputs.tagged }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          url="https://github.com/$repo"
+          ls -l dist
+          exe=$(cd dist && ls TrapNote-Setup-*.exe)
+          zip=$(cd dist && ls TrapNote-*-macOS-apple-silicon.zip)
+          sha_exe=$(sha256sum "dist/$exe" | cut -d' ' -f1)
+          sha_zip=$(sha256sum "dist/$zip" | cut -d' ' -f1)
+          contents=$(grep -o 'contents-sha256 [0-9a-f]*' dist/mac-build.txt | cut -d' ' -f2)
+
+          notes_src=".github/release-notes/$TAG.md"
+          if [ -f "$notes_src" ]; then
+            # この版のために書いた説明。ファイルの名前と値だけを、いま作ったものに置き換える
+            sed -e "s|{{EXE}}|$exe|g" -e "s|{{SHA_EXE}}|$sha_exe|g" -e "s|{{ZIP}}|$zip|g" -e "s|{{SHA_ZIP}}|$sha_zip|g" -e "s|{{CONTENTS}}|$contents|g" "$notes_src" > notes.md
+            if grep -n '{{[A-Z_]*}}' notes.md; then
+              echo "::error::$notes_src に、置き換えられなかった印が残っています"
+              exit 1
+            fi
+          else
+            {
+              echo "Windows installer: **$exe** (below, under Assets)."
+              echo "SHA-256: \`$sha_exe\`"
+              echo
+              echo "macOS (Apple silicon) package: **$zip** (below, under Assets)."
+              echo "SHA-256: \`$sha_zip\`"
+              echo
+              echo "**Windows.** Run the installer and follow the window. Installing into the folder of an earlier version replaces the program only; settings, logs and models are kept. The installer is not signed: if Windows shows \"Windows protected your PC\", choose \"More info\" and then \"Run anyway\"."
+              echo
+              echo "**macOS (Apple silicon).** Unzip the package, put the \`TrapNote\` folder somewhere whose path has no spaces, and double-click \`install-mac.command\`. Intel Macs are not supported."
+              echo
+              echo "A new installation needs an internet connection and about 10 GB of free space. See the [README]($url/blob/$TAG/README.md) and the [manual]($url/blob/$TAG/docs/manual.md) (日本語: [README]($url/blob/$TAG/README.ja.md)、[取扱説明書]($url/blob/$TAG/docs/manual.ja.md))."
+              echo
+              echo "## New in this version"
+              echo
+              echo "- (Describe this version here.)"
+              echo
+              echo "## Checked"
+              echo
+              echo "- The installer attached here was built on GitHub Actions and installed there once without interaction: the Python environment and the desktop icon were created, and the installed program loads."
+              echo "- contents-sha256 of the macOS package: \`$contents\`"
+              echo "- The results of installing as documented and running from start to finish with the real MegaDetector and SpeciesNet are on the [Actions page]($url/actions?query=branch%3A$TAG) (\"install and run\" and \"macOS package\")."
+            } > notes.md
+          fi
+
+          state=$(gh release view "$TAG" -R "$repo" --json isDraft --jq '.isDraft' 2>/dev/null || echo none)
+          echo "release for $TAG: $state (true = draft, false = published, none = not yet)"
+          if [ "$state" = "false" ]; then
+            echo "::error::$TAG のリリースは、もう公開されています。公開済みのリリースのファイルは、ここでは入れ替えません"
+            exit 1
+          fi
+          if [ "$state" = "none" ]; then
+            if [ "$TAGGED" = "true" ]; then
+              gh release create "$TAG" -R "$repo" --draft --verify-tag --title "TrapNote ${TAG#v}" --notes-file notes.md "dist/$exe" "dist/$zip"
+              did="下書きを作りました（タグ $TAG のソースコードから）"
+            else
+              # タグは、まだない。公開したときに、このコミットにタグができる
+              gh release create "$TAG" -R "$repo" --draft --target "$SHA" --title "TrapNote ${TAG#v}" --notes-file notes.md "dist/$exe" "dist/$zip"
+              did="下書きを作りました（コミット ${SHA:0:7} から。タグ $TAG は、公開したときにできます）"
+            fi
+          else
+            for old in $(gh release view "$TAG" -R "$repo" --json assets --jq '.assets[].name'); do
+              case "$old" in
+                TrapNote-Setup-*.exe|TrapNote-*-macOS-apple-silicon.zip) gh release delete-asset "$TAG" "$old" -R "$repo" -y ;;
+              esac
+            done
+            gh release upload "$TAG" -R "$repo" "dist/$exe" "dist/$zip"
+            did="もとからある下書きのファイルを入れ替えました（説明は変えていません。下の値に合わせて、説明の SHA-256 を直してください）"
+          fi
+
+          {
+            echo "### $TAG: $did"
+            echo
+            echo "| ファイル | SHA-256 |"
+            echo "|---|---|"
+            echo "| $exe | \`$sha_exe\` |"
+            echo "| $zip | \`$sha_zip\` |"
+            echo
+            echo "macOS 用の配布ファイルの contents-sha256: \`$contents\`"
+            echo
+            echo "下書きは、[Releases のページ]($url/releases) で、説明と中身を確かめてから、「Publish release」で公開します。"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=draft release ($TAG)::$did | $exe $sha_exe | $zip $sha_zip | contents-sha256 $contents"
