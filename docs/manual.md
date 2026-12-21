@@ -585,6 +585,18 @@ You can import the species names of CSV files you made before as judgements.
 - Imported judgements come in as unverified (the list tag reads "Imported"). If the CSV holds visual identifications you trust, choose "Import as verified (trust the existing visual IDs)".
 - Videos that are already verified are not changed.
 
+**Reading the count and extra fields**
+
+If the CSV has columns such as a count, sex or weather, they can be imported too. In the table "Columns of fields (count, extra fields)" of the window, choose the CSV column for each field. A column whose name equals the name or the key (CSV column name) of a field is chosen from the start (for the count, also a column named "個体数" or "頭数"). If a field you want to read does not exist yet, add it first under "Settings" → "Edit extra fields…".
+
+- A field recorded per species, such as the count or the sex, goes to the species of its row (a video with two species gets a separate value on each row). A field recorded per video or image, such as the weather, takes the value of the first row of that video that has one.
+- Where a cell of the CSV is empty, the present value is not changed.
+- A value that is not a number in a number field, or not among the choices of a choice field, is not imported and is listed in the result of the import. Add the choice and read the CSV again to import it.
+- For fields that can be added with "+" (behaviour, for example), values separated by `;` are entered in order. For tick boxes, `1`, `TRUE`, `○` and the like are read as ticked.
+- A CSV exported by TrapNote can be read back as it is (the names of its columns are the keys of the fields).
+
+With "Fields only" under "What to import", only the values of fields are imported; species, verification and date/time are left as they are. Use it to add counts later to a project whose species were imported and verified first. In this case verified videos are included. A field recorded per species is imported only when the video has a judgement of the same species; the others are counted in the result, with examples.
+
 ### 8.2 Read Timelapse
 
 You can import a Timelapse2 template (.tdb) and its results (.ddb). "Read Timelapse" opens a window with four steps (choose the files, check what was read, decide how to import, import). In the table of step 2, choose which TrapNote species each Timelapse species code stands for.

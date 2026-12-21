@@ -153,6 +153,8 @@ JA_DATA = {
     ("trapnote/project.py", "<module>"): "*",                             # 目印のファイルの名前（もうあるプロジェクトと合わせる）
     ("trapnote/project.py", "Project.marker_text"): "*",                  # 目印のファイルの中身（日本語と英語の両方を書く）
     ("trapnote/export.py", "csv_preview"): {"種", "日時"},                # CSV の見出しを探す
+    ("trapnote/export.py", "<module>"): {"個体数", "頭数", "〇", "あり", "なし"},      # 取り込む CSV の、個体数の列の言い方と、印（check）の値の言い方
+    ("trapnote/export.py", "parse_field_cell"): {"[;,、]"},              # 複数選択の値の区切り
     ("trapnote/detect.py", "build_label_map"): {"（"},
     ("trapnote/detect.py", "process_item"): {"綱", "目"},                 # 階級（データに入っている値）
     ("trapnote/train.py", "_is_enospc"): {"空き領域"},                    # OS のエラーの文を見分ける

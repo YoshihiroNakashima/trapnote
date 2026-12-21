@@ -2,6 +2,16 @@
    1) 新しく足した文（どの版でも使う）: Object.assign で I18N に足す
    2) 版ごとに言い換える文（I18N_ED）: 公開する版（公開版と Lite）では「横断プロジェクト」という言葉を画面に出さない、など。t() が先にここを見る */
 Object.assign(I18N.ja, {
+  // CSV の取り込み: 項目の列（個体数、追加項目）と、「項目だけ」の選び方（確認事項 184 回目）
+  im_mode: '取り込む内容', im_mode_all: '種と項目（確認済みの対象は飛ばす）', im_mode_fields: '項目だけ（種と確認の状態は変えない）',
+  im_mode_help_all: 'CSV の種を判定として入れ、下で選んだ項目の値も入れます。確認済みの対象は、種も項目も変えません。',
+  im_mode_help_fields: '項目の値だけを入れます。種の判定、確認の状態、日時は変えません。確認済みの対象にも入ります。個体数などの種ごとの項目は、その動画・画像に同じ種の判定があるときだけ入ります。',
+  im_fields: '項目の列（個体数、追加項目）', im_fields_help: '項目に、CSV の列を当てます。「読まない」のままの項目は、変えません。CSV の欄が空のところも、いまの値のままです。数でない値や、選択肢にない値は入れずに、結果に出します。',
+  im_fields_empty: 'このプロジェクトには、追加項目がありません（「設定」→「追加項目を編集…」で足せます）。',
+  im_f_field: '項目', im_f_col: 'CSV の列', im_f_none: '（読まない）',
+  im_need_path: 'パスを作る列を、1 つ以上選んでください（ファイルの名前の列）', im_need_species: '種の列を選んでください',
+  im_need_field: '入れる項目に、CSV の列を 1 つ以上当ててください', im_need_species_for: '個体数などの種ごとの項目を入れるには、種の列が要ります',
+  im_items_f: '項目を入れた対象', im_nvals: '入れた項目の値', im_bad: '読めなかった値（入れていません）', im_mismatch: '同じ種の判定がなく、種ごとの項目を入れなかったもの',
   // ---- 版 ----
   ed_name_public: 'TrapNote', ed_name_lite: 'TrapNote Lite', ed_name_research: 'TrapNote（研究用）',
   ed_chip_public: '', ed_chip_lite: 'Lite', ed_chip_research: '研究用',
@@ -201,6 +211,16 @@ Object.assign(I18N.ja, {
   stn_now_none: '選んでいない（CSV に、フォルダの各階層の列が出る）', stn_now_lv: '開いたフォルダから {lv} 段目（例: {name}）', stn_now_custom: 'パターンで指定: {pattern}',
 });
 Object.assign(I18N.en, {
+  // Import CSV: columns of fields (count, extra fields) and the "fields only" choice
+  im_mode: 'What to import', im_mode_all: 'Species and fields (verified items are skipped)', im_mode_fields: 'Fields only (species and verification are left as they are)',
+  im_mode_help_all: 'The species in the CSV are imported as judgements, together with the values of the fields chosen below. Verified items are left unchanged, species and fields alike.',
+  im_mode_help_fields: 'Only the values of fields are imported. Species, verification and date/time are left as they are, and verified items are included. A field recorded per species (such as the count) is imported only when the video or image already has a judgement of the same species.',
+  im_fields: 'Columns of fields (count, extra fields)', im_fields_help: 'Choose the CSV column for each field. A field left at "do not read" is not changed, and neither is a value whose CSV cell is empty. Values that are not numbers, or not among the choices, are not imported and are listed in the result.',
+  im_fields_empty: 'This project has no extra fields (they can be added under "Settings" → "Edit extra fields…").',
+  im_f_field: 'Field', im_f_col: 'CSV column', im_f_none: '(do not read)',
+  im_need_path: 'Choose at least one column forming the path (the column of file names)', im_need_species: 'Choose the species column',
+  im_need_field: 'Choose a CSV column for at least one field', im_need_species_for: 'The species column is needed to import fields recorded per species (such as the count)',
+  im_items_f: 'items given field values', im_nvals: 'field values imported', im_bad: 'values that could not be read (not imported)', im_mismatch: 'per-species fields not imported because the item has no judgement of that species',
   ed_name_public: 'TrapNote', ed_name_lite: 'TrapNote Lite', ed_name_research: 'TrapNote (research)',
   ed_chip_public: '', ed_chip_lite: 'Lite', ed_chip_research: 'Research',
   ed_tip_public: '', ed_tip_lite: 'TrapNote Lite: detection with MegaDetector and manual verification only',

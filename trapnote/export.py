@@ -15,8 +15,9 @@ from collections import Counter
 
 from . import media
 from .db import Database, now_iso
-from .fields import species_values
-from .judge import build_where, order_sql, update_agree
+from .fields import NO_SPECIES_FIELDS, species_values
+from .judge import build_where, item_state, order_sql, update_agree
+from .lang import T
 from .paths import rel_key
 from .species import read_text_any
 
@@ -228,7 +229,96 @@ def write_index_csv(project, path: str | None = None) -> dict:
 
 
 # ---------- 取り込み ----------
-def csv_preview(path: str, max_rows: int = 6) -> dict:
+# ---------- CSV の項目の列（個体数、追加項目） ----------
+COUNT_ALIASES = ("count", "個体数", "頭数", "individuals", "n_individuals", "number_of_individuals", "group_size", "groupsize")
+CHECK_TRUE = {"1", "true", "t", "yes", "y", "on", "○", "〇", "✓", "✔", "あり"}
+CHECK_FALSE = {"0", "false", "f", "no", "n", "off", "×", "なし"}
+
+
+def field_guess(columns: list[str], fields: list[dict], taken=()) -> dict[str, str]:
+    """項目のキー → CSV の列。列の名前が、項目のキー・日本語の名前・英語の名前のどれかと同じとき（大文字と小文字、前後の空白は区別しない）。
+    個体数（count）は、よくある列の名前（個体数、頭数 など）でも当てる。taken = ほかの役目（パス、種、日時）に当てた列。1 つの列は、1 つの項目にだけ当てる"""
+    low = {}
+    for c in columns:
+        low.setdefault(c.strip().lower(), c)
+    used = {str(c).strip().lower() for c in taken if c}
+    out: dict[str, str] = {}
+    for f in fields:
+        names = [f["key"], f.get("label_ja") or "", f.get("label_en") or ""]
+        if f["key"] == "count":
+            names += list(COUNT_ALIASES)
+        for n in names:
+            n = str(n).strip().lower()
+            if n and n in low and n not in used:
+                out[f["key"]] = low[n]
+                used.add(n)
+                break
+    return out
+
+
+def parse_field_cell(f: dict, raw) -> tuple[dict[int, str], list[str]]:
+    """CSV の 1 つの欄を、項目の値にする。返り値は（{seq: 値}、読めなかった値の並び）。
+      - ＋ で増やす項目（repeat）は、; で区切って seq 0, 1, … に入れる（CSV の書き出しと同じ形。空の区切りは、その位置を空ける）
+      - 数（number）と秒（time）は、数として読めるものだけ。全角の数字は半角にする
+      - 印（check）は、1 / true / yes / ○ などを 1 に、0 / false / no / × などを「なし」にする
+      - 選択（select）は、選択肢にある値だけ（大文字と小文字が違うだけなら、選択肢の書き方にそろえる）。複数選択（multiselect）は、; か , か 、 で区切る
+        選択肢にない値を入れると、判定の欄に出ず、その対象を保存し直したときに消えるので、入れずに報告する
+      - 文字（text）は、そのまま"""
+    import unicodedata
+    text = "" if raw is None else str(raw).strip()
+    if text == "":
+        return {}, []
+    t = f.get("type") or "text"
+    parts = text.split(";") if f.get("repeat") else [text]
+    opts = [str(o) for o in (f.get("options") or [])]
+    opt_low = {o.strip().lower(): o for o in opts}
+    out: dict[int, str] = {}
+    bad: list[str] = []
+    for i, part in enumerate(parts):
+        v = part.strip()
+        if v == "":
+            continue
+        if t in ("number", "time"):
+            n = unicodedata.normalize("NFKC", v)
+            try:
+                x = float(n)
+                if x != x or x in (float("inf"), float("-inf")):
+                    raise ValueError(n)
+            except ValueError:
+                bad.append(v)
+                continue
+            out[i] = n
+        elif t == "check":
+            n = unicodedata.normalize("NFKC", v).lower()
+            if n in CHECK_TRUE:
+                out[i] = "1"
+            elif n not in CHECK_FALSE:
+                bad.append(v)
+        elif t == "select":
+            o = v if v in opts else opt_low.get(v.lower())
+            if o is None:
+                bad.append(v)
+            else:
+                out[i] = o
+        elif t == "multiselect":
+            keep = []
+            for tok in re.split(r"[;,、]", v) if not f.get("repeat") else [v]:
+                tok = tok.strip()
+                if not tok:
+                    continue
+                o = tok if tok in opts else opt_low.get(tok.lower())
+                if o is None:
+                    bad.append(tok)
+                elif o not in keep:
+                    keep.append(o)
+            if keep:
+                out[i] = ";".join(keep)
+        else:
+            out[i] = v
+    return out, bad
+
+
+def csv_preview(path: str, max_rows: int = 6, fields: list[dict] | None = None) -> dict:
     text = read_text_any(path)
     delim = _sniff(text)
     reader = csv.reader(io.StringIO(text), delimiter=delim)
@@ -251,6 +341,8 @@ def csv_preview(path: str, max_rows: int = 6) -> dict:
     guess = dict(path=[c for c in (find("season"), find("station"), find("file", "filename", "path", "filepath")) if c],
                  species=find("species", "species_name", "label", "種"), datetime=find("datetime", "date_time", "timestamp", "日時"),
                  station=find("station"), season=find("season"))
+    # 項目（個体数、追加項目）の列。パス、種、日時に当てた列は使わない
+    guess["fields"] = field_guess(header, fields or [], taken=guess["path"] + [guess["species"], guess["datetime"], find("datetimecorrected")])
     return dict(columns=header, rows=rows[1:max_rows + 1], delimiter=delim, guess=guess)
 
 
@@ -270,10 +362,14 @@ def csv_values(path: str, column: str, limit: int = 200, sl=None) -> dict:
 
 def import_csv(project, path: str, path_cols: list[str], species_col: str, datetime_col: str | None,
                mapping: dict[str, str] | None, by: str | None = None, overwrite_verified: bool = False, corrected_col: str | None = None,
-               as_verified: bool = False) -> dict:
+               as_verified: bool = False, field_cols: dict[str, str] | None = None, fields_only: bool = False) -> dict:
     """CSV の種を判定として取り込む。path_cols を / でつないで相対パスにする（Season/Station/File）。
     mapping は CSV の値 → 種コード（空なら種リストの CSV 表記・英名・和名・学名・コードで自動対応）。
-    対応しない値の行は飛ばして報告する"""
+    対応しない値の行は飛ばして報告する。
+    field_cols = 項目のキー → CSV の列。個体数などの種の行ごとの項目は、その行の種の判定に付ける。対象ごとの項目は、その対象の行のうち、はじめに値のあった行のものを入れる。
+      CSV の欄が空の項目は、いまの値を変えない。読めない値（数でない、選択肢にない）は入れずに、bad_values で報告する（parse_field_cell）
+    fields_only = True なら、項目だけを入れる: 種の判定、確認の状態、日時には触らない。確認済みの対象にも入れる。
+      種の行ごとの項目は、その対象に同じ種の判定があるときだけ入れる（ないものは species_mismatch で報告する）。変えた対象は、履歴（history）に action=import で残す"""
     db = project.db
     text = read_text_any(path)
     delim = _sniff(text)
@@ -281,6 +377,12 @@ def import_csv(project, path: str, path_cols: list[str], species_col: str, datet
     sl = project.species
     mapping = {k.strip().lower(): v for k, v in (mapping or {}).items()}
     z = bool(project.setting("z_is_utc"))
+    fdefs = project.fields.by_key()
+    fcols = [(fdefs[k], col) for k, col in (field_cols or {}).items() if col and k in fdefs]      # (項目の定義, CSV の列)
+    if fields_only and not fcols:
+        raise ValueError(T("取り込む項目の列を、1 つ以上選んでください", "Choose at least one column to import as a field"))
+    if fields_only and not species_col and any(f["scope"] == "species" for f, _ in fcols):
+        raise ValueError(T("種の行ごとの項目（個体数など）を入れるには、種の列が要ります", "The species column is needed to import fields recorded per species (such as the count)"))
     keymap: dict = {}
     stemmap: dict = {}
     for r in db.q("SELECT id, rel_key, rel_path, orig_rel_path, status FROM items"):
@@ -317,6 +419,7 @@ def import_csv(project, path: str, path_cols: list[str], species_col: str, datet
     per_item: dict[int, dict] = {}
     unmatched_paths: Counter = Counter()
     unmatched_labels: Counter = Counter()
+    bad_values: Counter = Counter()              # (項目のキー, 読めなかった値) → 件数
     n_rows = 0
     for r in rows:
         n_rows += 1
@@ -337,22 +440,78 @@ def import_csv(project, path: str, path_cols: list[str], species_col: str, datet
             unmatched_paths["/".join(parts)] += 1
             continue
         iid, status = hit
-        label = (r.get(species_col) or "").strip()
-        code = mapping.get(label.lower()) or sl.code_for_label(label) or sl.guess_code(label)
+        label = (r.get(species_col) or "").strip() if species_col else ""
+        code = (mapping.get(label.lower()) or sl.code_for_label(label) or sl.guess_code(label)) if label else None
         if not code:
             if label:
                 unmatched_labels[label] += 1
-            continue
-        d = per_item.setdefault(iid, dict(status=status, codes=[], dt=None, dtc=None))
-        if code not in d["codes"]:
+            if not fields_only:
+                continue                         # 種のない行。「項目だけ」のときは、対象ごとの項目を読むので続ける
+        d = per_item.setdefault(iid, dict(status=status, codes=[], dt=None, dtc=None, sp={}, it={}, labels={}))
+        if code and code not in d["codes"]:
             d["codes"].append(code)
+            d["labels"][code] = label
+        for f, col in fcols:
+            vals, bad = parse_field_cell(f, r.get(col))
+            for b in bad:
+                bad_values[(f["key"], b)] += 1
+            if not vals:
+                continue
+            if f["scope"] == "species":
+                if code and code not in NO_SPECIES_FIELDS:      # 「動物なし」「有効範囲」の行には、種ごとの項目はない
+                    d["sp"].setdefault(code, {}).setdefault(f["key"], vals)      # 同じ種の行が 2 つあれば、はじめに値のあった行
+            else:
+                d["it"].setdefault(f["key"], vals)
         if datetime_col and not d["dt"]:
             d["dt"] = media.parse_dt_any(r.get(datetime_col) or "", z)
         if corrected_col and not d["dtc"]:
             d["dtc"] = media.parse_dt_any(r.get(corrected_col) or "", z)
-    n_set = n_skipped = 0
+    n_set = n_skipped = n_fields = 0
+    mismatch: list[str] = []                     # 「項目だけ」で、その種の判定がなかったもの（対象: CSV の種の値）
+    n_mismatch = 0
+
+    def put(c, iid: int, jid, key: str, vals: dict[int, str]) -> int:
+        """項目 1 つの値を置き換える（jid = None なら対象ごとの項目）"""
+        if jid is None:
+            c.execute("DELETE FROM field_values WHERE item_id=? AND judgement_id IS NULL AND field_key=?", (iid, key))
+        else:
+            c.execute("DELETE FROM field_values WHERE item_id=? AND judgement_id=? AND field_key=?", (iid, jid, key))
+        for seq, v in sorted(vals.items()):
+            c.execute("INSERT INTO field_values(item_id, judgement_id, field_key, seq, value) VALUES(?,?,?,?,?)", (iid, jid, key, seq, v))
+        return len(vals)
+
     with db.tx() as c:
         for iid, d in per_item.items():
+            if fields_only:
+                # 項目だけ: 判定、確認の状態、日時には触らない。確認済みの対象にも入れる
+                if not d["sp"] and not d["it"]:
+                    continue
+                before = item_state(db, iid)
+                jids: dict[str, int] = {}
+                for r in c.execute("SELECT id, species FROM judgements WHERE item_id=? ORDER BY id", (iid,)).fetchall():
+                    jids.setdefault(r[1], r[0])
+                n = 0
+                for code, kv in d["sp"].items():
+                    jid = jids.get(code)
+                    if jid is None:
+                        n_mismatch += 1
+                        if len(mismatch) < 5:
+                            rp = (c.execute("SELECT rel_path FROM items WHERE id=?", (iid,)).fetchone() or [""])[0]
+                            mismatch.append(f"{rp}: {d['labels'].get(code) or code}")
+                        continue
+                    for key, vals in kv.items():
+                        n += put(c, iid, jid, key, vals)
+                for key, vals in d["it"].items():
+                    n += put(c, iid, None, key, vals)
+                if n:
+                    after = item_state(db, iid)
+                    if after != before:
+                        c.execute("UPDATE items SET updated_at=? WHERE id=?", (now_iso(), iid))
+                        c.execute("INSERT INTO history(item_id, time, action, by, before_json, after_json) VALUES(?,?,?,?,?,?)",
+                                  (iid, now_iso(), "import", by, json.dumps(before, ensure_ascii=False), json.dumps(after, ensure_ascii=False)))
+                    n_fields += n
+                    n_set += 1
+                continue
             if d["status"] == "verified" and not overwrite_verified:
                 n_skipped += 1
                 continue
@@ -362,8 +521,12 @@ def import_csv(project, path: str, path_cols: list[str], species_col: str, datet
             c.execute("DELETE FROM judgements WHERE item_id=?", (iid,))
             c.execute("DELETE FROM field_values WHERE item_id=? AND judgement_id IS NOT NULL", (iid,))
             for code in codes:
-                c.execute("INSERT INTO judgements(item_id, species, confidence, origin, model, created_at, created_by) VALUES(?,?,?,?,?,?,?)",
-                          (iid, code, None, "manual" if as_verified else "csv", os.path.basename(path), now_iso(), by))
+                cur = c.execute("INSERT INTO judgements(item_id, species, confidence, origin, model, created_at, created_by) VALUES(?,?,?,?,?,?,?)",
+                                (iid, code, None, "manual" if as_verified else "csv", os.path.basename(path), now_iso(), by))
+                for key, vals in (d["sp"].get(code) or {}).items():      # その種の行にあった項目の値（個体数など）
+                    n_fields += put(c, iid, cur.lastrowid, key, vals)
+            for key, vals in d["it"].items():                             # 対象ごとの項目。CSV に値のあったものだけ置き換える
+                n_fields += put(c, iid, None, key, vals)
             if d["dt"]:
                 c.execute("UPDATE items SET datetime=?, datetime_source='csv' WHERE id=?", (d["dt"], iid))
             if d["dtc"]:
@@ -382,7 +545,11 @@ def import_csv(project, path: str, path_cols: list[str], species_col: str, datet
             else:
                 c.execute("UPDATE items SET status='auto', verified_by=NULL, verified_at=NULL, updated_at=? WHERE id=?", (now_iso(), iid))
             n_set += 1
-    update_agree(db)
+    if not fields_only:
+        update_agree(db)
     return dict(rows=n_rows, items=n_set, skipped_verified=n_skipped,
                 unmatched_paths=len(unmatched_paths), unmatched_path_examples=[p for p, _ in unmatched_paths.most_common(5)],
-                unmatched_labels=[dict(value=v, count=n) for v, n in unmatched_labels.most_common(50)])
+                unmatched_labels=[dict(value=v, count=n) for v, n in unmatched_labels.most_common(50)],
+                fields_only=bool(fields_only), field_values=n_fields,
+                bad_values=[dict(field=k, value=v, count=n) for (k, v), n in bad_values.most_common(50)],
+                species_mismatch=n_mismatch, species_mismatch_examples=mismatch)

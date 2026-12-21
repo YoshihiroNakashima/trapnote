@@ -578,41 +578,87 @@ async function importDialog(kind) {
     <div class="form-row"><label></label><label><input type="checkbox" id="imVerified"> ${esc(t('im_as_verified'))}</label></div>
     <div class="modal-actions"><button id="mCancel">${esc(t('close'))}</button><button id="mOk" class="primary" disabled>${esc(t('run'))}</button></div>`);
   wirePicks(m);
+  m.classList.add('im-form');
   m.querySelector('#imKind').addEventListener('change', () => { if (m.querySelector('#imKind').value === 'timelapse') timelapseDialog(); });
   m.querySelector('#mCancel').onclick = closeModal;
   let pv = null, values = null;
   const colSel = (id, cols, val) => `<select id="${id}"><option value=""></option>${cols.map(c => `<option value="${esc(c)}" ${c === val ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>`;
   const allCodes = (S.species.species || []).concat(S.species.fixed || []);
-  const load = async () => {
+  const fields = () => ((S.fields && S.fields.fields) || []);
+  const isFieldsOnly = () => { const e = m.querySelector('#imMode'); return !!e && e.value === 'fields'; };
+  const fieldCols = () => { const o = {}; m.querySelectorAll('#imFields select').forEach(e => { if (e.value) o[e.dataset.k] = e.value; }); return o; };
+  const pathCols = () => ['imP1', 'imP2', 'imP3'].map(id => m.querySelector('#' + id).value).filter(Boolean);
+  /* 必須の欄の見え方と、選び方ごとの説明。必須なのは、パスを作る列（1 つ以上）と、種の列（「項目だけ」で、対象ごとの項目しか選んでいなければ、要らない） */
+  const needsSpecies = () => !isFieldsOnly() || fields().some(f => f.scope === 'species' && fieldCols()[f.key]);
+  const mark = () => {
+    if (!pv) return;
+    const only = isFieldsOnly(), noPath = !pathCols().length;
+    ['imP1', 'imP2', 'imP3'].forEach(id => m.querySelector('#' + id).classList.toggle('need', noPath));
+    const sp = m.querySelector('#imSp'), ns = needsSpecies();
+    sp.classList.toggle('need', ns && !sp.value);
+    m.querySelector('#imSpReq').classList.toggle('hidden', !ns);
+    m.querySelector('#imModeHelp').textContent = t(only ? 'im_mode_help_fields' : 'im_mode_help_all');
+    const v = m.querySelector('#imVerified'); v.disabled = only; if (only) v.checked = false;
+    ['imDt', 'imDtc'].forEach(id => { m.querySelector('#' + id).disabled = only; });
+  };
+  /* CSV を読んで、列の選び方を出す。同じ CSV をもう読んでいれば（読んでいる途中でも）、読み直さない。again = Enter で、読み直す。
+     パスを打って Enter を押すと、keydown と change の両方が来る。以前は、そのたびに読んで、列の選び方を 2 回描いていた */
+  let loaded = '', loading = '';
+  const load = async (again) => {
     const p = m.querySelector('#imPath').value.trim(); if (!p) return;
-    try { pv = await api('/api/import/csv/preview', { path: p }); } catch (e) { toast(e.message, 'error'); return; }
-    const g = pv.guess || {};
+    if (p === loading || (p === loaded && pv && !again)) return;
+    loading = p;
+    try { pv = await api('/api/import/csv/preview', { path: p }); } catch (e) { toast(e.message, 'error'); return; } finally { loading = ''; }
+    loaded = p;
+    const g = pv.guess || {}, gf = g.fields || {};
+    const fl = fields();
+    const fieldRows = fl.map(f => `<tr><td>${esc(fdLabel(f))} <span class="info">${esc(f.key)}</span></td><td class="sc">${esc(t(f.scope === 'species' ? 'sc_species' : 'sc_item'))}</td><td><select data-k="${esc(f.key)}"><option value="">${esc(t('im_f_none'))}</option>${pv.columns.map(c => `<option value="${esc(c)}" ${c === (gf[f.key] || '') ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></td></tr>`).join('');
     m.querySelector('#imBody').innerHTML = `<table class="preview"><tr>${pv.columns.map(c => `<th>${esc(c)}</th>`).join('')}</tr>${pv.rows.slice(0, 4).map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>
-      <div class="form-row"><label>${esc(t('im_pathcols'))}</label><span style="display:flex;gap:4px">${colSel('imP1', pv.columns, g.path[0] || '')}${colSel('imP2', pv.columns, g.path[1] || '')}${colSel('imP3', pv.columns, g.path[2] || '')}</span></div>
-      <div class="form-row"><label>${esc(t('im_species'))}</label>${colSel('imSp', pv.columns, g.species || '')}</div>
+      <div class="form-row"><label>${esc(t('im_pathcols'))} <span class="as-req">${esc(t('fd_req'))}</span></label><span style="display:flex;gap:4px">${colSel('imP1', pv.columns, g.path[0] || '')}${colSel('imP2', pv.columns, g.path[1] || '')}${colSel('imP3', pv.columns, g.path[2] || '')}</span></div>
+      <div class="form-row"><label>${esc(t('im_species'))} <span class="as-req" id="imSpReq">${esc(t('fd_req'))}</span></label>${colSel('imSp', pv.columns, g.species || '')}</div>
       <div class="form-row"><label>${esc(t('im_datetime'))}</label>${colSel('imDt', pv.columns, g.datetime || '')}</div>
       <div class="form-row"><label>${esc(t('im_corrected'))}</label>${colSel('imDtc', pv.columns, pv.columns.find(c => c.toLowerCase() === 'datetimecorrected') || '')}</div>
+      <div class="form-row"><label for="imMode">${esc(t('im_mode'))}</label><select id="imMode"><option value="all">${esc(t('im_mode_all'))}</option><option value="fields">${esc(t('im_mode_fields'))}</option></select><div class="help" id="imModeHelp"></div></div>
+      <h4>${esc(t('im_fields'))}</h4><div class="note">${esc(t(fl.length ? 'im_fields_help' : 'im_fields_empty'))}</div>
+      ${fl.length ? `<table class="list tl-map" id="imFields"><tr><th>${esc(t('im_f_field'))}</th><th>${esc(t('fd_scope'))}</th><th>${esc(t('im_f_col'))}</th></tr>${fieldRows}</table>` : ''}
       <h4>${esc(t('im_mapping'))}</h4><div class="note">${esc(t('im_mapping_help'))}</div><div id="imMap"></div><div id="imResult" class="note"></div>`;
     const loadValues = async () => {
-      const col = m.querySelector('#imSp').value; if (!col) return;
+      const col = m.querySelector('#imSp').value;
+      if (!col) { m.querySelector('#imMap').innerHTML = ''; return; }
       values = await api('/api/import/csv/values', { path: p, column: col });
       m.querySelector('#imMap').innerHTML = `<table class="list tl-map"><tr><th>CSV</th><th>n</th><th>→</th></tr>${values.values.map(v => `<tr class="${v.exact ? '' : (v.guess ? 'guess' : 'nomatch')}"><td>${esc(v.value)}</td><td>${v.count}</td><td><select data-v="${esc(v.value)}"><option value="">${esc(t('tl_skip_choice'))}</option>${allCodes.map(c => `<option value="${c.code}" ${(v.guess || '') === c.code ? 'selected' : ''}>${esc(spName(c))} (${esc(c.csv_label || c.code)})</option>`).join('')}</select>${v.exact ? '' : (v.guess ? ` <span class="info">${esc(t('tl_guess'))}</span>` : (v.value ? ` <span class="flag-low">${esc(t('tl_nomatch'))}</span>` : ''))}</td></tr>`).join('')}</table>`;
-      m.querySelector('#mOk').disabled = false;
     };
-    m.querySelector('#imSp').addEventListener('change', loadValues);
+    m.querySelector('#imSp').addEventListener('change', () => { mark(); loadValues(); });
+    ['imP1', 'imP2', 'imP3', 'imMode'].forEach(id => m.querySelector('#' + id).addEventListener('change', mark));
+    m.querySelectorAll('#imFields select').forEach(e => e.addEventListener('change', mark));
+    m.querySelector('#mOk').disabled = false;
+    mark();
     if (g.species) loadValues();
   };
-  m.querySelector('#imPath').addEventListener('change', load);
-  m.querySelector('#imPath').addEventListener('keydown', e => { if (e.key === 'Enter') load(); });
+  m.querySelector('#imPath').addEventListener('change', () => load(false));
+  m.querySelector('#imPath').addEventListener('keydown', e => { if (e.key === 'Enter') load(true); });
   m.querySelector('#mOk').onclick = async () => {
+    if (!pv) return;
+    const only = isFieldsOnly(), field_cols = fieldCols(), path_cols = pathCols(), species_col = m.querySelector('#imSp').value;
+    /* 足りないものは、押した時点で言う（必須の欄には、色も付いている） */
+    const lack = !path_cols.length ? 'im_need_path' : (only && !Object.keys(field_cols).length) ? 'im_need_field' : (needsSpecies() && !species_col) ? (only ? 'im_need_species_for' : 'im_need_species') : '';
+    if (lack) { mark(); toast(t(lack), 'error'); return; }
     const mapping = {}; m.querySelectorAll('#imMap select').forEach(s => { if (s.value) mapping[s.dataset.v] = s.value; });
-    const path_cols = ['imP1', 'imP2', 'imP3'].map(id => m.querySelector('#' + id).value).filter(Boolean);
     try {
       m.querySelector('#mOk').disabled = true;
-      const r = await api('/api/import/csv', { path: m.querySelector('#imPath').value, path_cols, species_col: m.querySelector('#imSp').value, datetime_col: m.querySelector('#imDt').value, corrected_col: m.querySelector('#imDtc').value, mapping, as_verified: m.querySelector('#imVerified').checked });
-      m.querySelector('#imResult').innerHTML = `<b>${esc(t('im_result'))}</b>: ${r.rows} ${t('im_rows')} · ${t('im_items')} ${r.items} · ${t('im_skipped')} ${r.skipped_verified} · ${t('im_unmatched')} ${r.unmatched_paths}${r.unmatched_path_examples.length ? ' (' + esc(r.unmatched_path_examples.join(', ')) + ')' : ''}${r.unmatched_labels.length ? ' · ' + t('im_unlabel') + ': ' + esc(r.unmatched_labels.map(x => x.value + '×' + x.count).join(', ')) : ''}`;
+      const r = await api('/api/import/csv', { path: m.querySelector('#imPath').value, path_cols, species_col, datetime_col: only ? '' : m.querySelector('#imDt').value, corrected_col: only ? '' : m.querySelector('#imDtc').value, mapping, as_verified: !only && m.querySelector('#imVerified').checked, field_cols, fields_only: only });
+      const byKey = {}; fields().forEach(f => { byKey[f.key] = fdLabel(f); });
+      const parts = [`${r.rows} ${t('im_rows')}`, `${t(only ? 'im_items_f' : 'im_items')} ${r.items}`];
+      if (!only) parts.push(`${t('im_skipped')} ${r.skipped_verified}`);
+      if (Object.keys(field_cols).length) parts.push(`${t('im_nvals')} ${r.field_values || 0}`);
+      parts.push(`${t('im_unmatched')} ${r.unmatched_paths}${r.unmatched_path_examples.length ? ' (' + esc(r.unmatched_path_examples.join(', ')) + ')' : ''}`);
+      if (r.unmatched_labels.length) parts.push(t('im_unlabel') + ': ' + esc(r.unmatched_labels.map(x => x.value + '×' + x.count).join(', ')));
+      if (r.species_mismatch) parts.push(`${t('im_mismatch')} ${r.species_mismatch}${(r.species_mismatch_examples || []).length ? ' (' + esc(r.species_mismatch_examples.join(', ')) + ')' : ''}`);
+      if ((r.bad_values || []).length) parts.push(`<span class="flag-low">${esc(t('im_bad'))}</span>: ` + esc(r.bad_values.map(x => `${byKey[x.field] || x.field} = ${x.value} ×${x.count}`).join(', ')));
+      m.querySelector('#imResult').innerHTML = `<b>${esc(t('im_result'))}</b>: ${parts.join(' · ')}`;
       m.querySelector('#mOk').disabled = false;
       refreshFacets(); reloadList(true);
+      if (S.cur && S.cur.id) refreshCurrent();      // 開いている対象の欄にも、入れた値を出す
     } catch (e) { m.querySelector('#mOk').disabled = false; toast(e.message, 'error'); }
   };
 }

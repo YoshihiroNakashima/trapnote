@@ -1614,7 +1614,7 @@ def make_app(session: Session) -> web.Application:
         path = norm(b.get("path", ""))
         if not os.path.isfile(path):
             raise ApiError(T(f"CSV がありません: {path}", f"The CSV does not exist: {path}"))
-        return jr(await io(export_mod.csv_preview, path))
+        return jr(await io(export_mod.csv_preview, path, 6, S.project.fields.fields if S.project else None))      # 項目の列の当たり（guess.fields）も返す
 
     async def import_values(request):
         b = await _body(request)
@@ -1625,7 +1625,8 @@ def make_app(session: Session) -> web.Application:
         b = await _body(request)
         res = await io(lambda: export_mod.import_csv(p, norm(b.get("path", "")), list(b.get("path_cols") or []), b.get("species_col") or "",
                                                      b.get("datetime_col") or None, b.get("mapping") or {}, user(), bool(b.get("overwrite_verified")), b.get("corrected_col") or None,
-                                                     bool(b.get("as_verified"))))
+                                                     bool(b.get("as_verified")),
+                                                     field_cols={str(k): str(v) for k, v in (b.get("field_cols") or {}).items() if v}, fields_only=bool(b.get("fields_only"))))
         return jr(res)
 
     # ---- YOLO 形式の学習データ（<種>/images + <種>/labels） ----

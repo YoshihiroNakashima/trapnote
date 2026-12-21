@@ -613,3 +613,10 @@ li.item .st-mark.area { color: #8a5a00; }
 .fd-table input.bad { border-color: var(--danger) !important; background: #fff1f1; outline: 1px solid var(--danger); }
 .fld.fld-new, .repwrap.fld-new { animation: fldNew 4s ease-out; border-radius: 4px; }
 @keyframes fldNew { 0%, 55% { background: #fff3bf; box-shadow: 0 0 0 2px #f0c040; } 100% { background: transparent; box-shadow: 0 0 0 2px transparent; } }
+
+/* CSV の取り込み（項目の列。確認事項 184 回目）: 必須の欄の印と、必須でまだ選んでいない欄の色 */
+.im-form .form-row label .as-req { font-size: 11px; font-weight: normal; padding: 0 5px; border: 1px solid #e3a8a3; border-radius: 8px; background: #fff1f0; white-space: nowrap; }
+.im-form select.need { border-color: #e0a100 !important; background: #fffbea; box-shadow: inset 3px 0 0 #e0a100; }
+.im-form #imFields { margin-bottom: 8px; }
+.im-form #imFields select { min-width: 180px; }
+.im-form #imFields td.sc { color: var(--muted); font-size: 12px; white-space: nowrap; }
