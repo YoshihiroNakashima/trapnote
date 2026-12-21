@@ -166,7 +166,7 @@ jobs:
   draft:
     name: Draft release
     needs: [source, windows, mac]
-    if: ${{ inputs.draft }}
+    if: ${{ inputs.draft == true }}      # 入力が文字列で届いても、「false」では動かない
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
