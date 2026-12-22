@@ -67,7 +67,7 @@ def test_species_values():
     assert species_values(defs, {"count": {0: "3"}, "sex": {0: "メス"}, "behaviour": {0: "採食", 1: "移動"}}, "deer") == {"count": {0: "3"}, "sex": {0: "メス"}, "behaviour": {0: "採食", 1: "移動"}}
     for code in NO_SPECIES_FIELDS:
         assert species_values(defs, {"count": {0: "1"}}, code) == {}
-    assert NO_SPECIES_FIELDS == ("empty", "area")
+    assert NO_SPECIES_FIELDS == ("empty", "area", "poor_visibility")
 
 
 def test_save_keeps_no_fields_for_empty_and_area(tmp_path):

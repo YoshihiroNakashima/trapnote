@@ -103,7 +103,7 @@ function toggleSpecies(code) {
   renderSpeciesPanel(); renderFieldsPanel();
   if (typeof staySpeciesChanged === 'function') staySpeciesChanged();      // 滞在時間の欄の種（2 種以上のとき）と案内を、いまの種に合わせる（stay.js）
 }
-const SP_NO_FIELDS = ['empty', 'area'];        // 種の行ごとの項目（個体数など）を持たない固定項目（サーバーの fields.NO_SPECIES_FIELDS と同じ）
+const SP_NO_FIELDS = ['empty', 'area', 'poor_visibility'];        // 種の行ごとの項目（個体数など）を持たない固定項目（サーバーの fields.NO_SPECIES_FIELDS と同じ）
 function defaultSpFields() {
   const out = {};
   (S.fields.fields || []).filter(f => f.scope === 'species' && !f.repeat && f.default).forEach(f => { out[f.key] = [f.default]; });
@@ -314,6 +314,33 @@ async function undoLast() {
     if (S.cur && S.cur.id === res.item_id) openItem(res.item_id, S.curIndex); else openItem(res.item_id);
   } catch (e) { toast(e.message, 'error'); }
 }
+/* 1 つ前の動画・画像の記録を、いまの対象の欄に写す（Timelapse の「前の値をコピー」と同じ使い方。確認事項 185 回目）。
+   写すのは、種と、種ごとの項目（個体数など）と、対象ごとの項目。秒を入れる項目（行動の開始・終了）、メモ、滞在時間は、その動画のものなので写さない。
+   「前」は、一覧でいま開いている対象の 1 つ上（絞り込みと並べ方のとおり）。人が付けた記録（確認済み、または CSV・手で付けたもの）だけを写す。AI の判定のままのものは写さない。
+   写しただけでは保存しない: 見て確かめてから、Enter か → で確定する */
+async function copyPrevious() {
+  if (!S.cur || S.busy || !S.cur.kind) return;
+  const id = S.cur.id;
+  try {
+    let prev = S.curIndex > 0 ? await rowAtAsync(S.curIndex - 1) : null;
+    if (!prev && S.curIndex < 0) { const d = await api(`/api/items/${id}/neighbor?${listQuery({ step: -1 })}`).catch(() => null); prev = d && d.item; }
+    if (!prev) { toast(t('cp_first')); return; }
+    const d = await api(`/api/items/${prev.id}`);
+    if (!S.cur || S.cur.id !== id) return;                 // 読んでいる間に、ほかの対象へ移った
+    const js = humanJudgements(d);
+    if (!js.length) { toast(t('cp_none')); return; }
+    const timeKeys = new Set(((S.fields && S.fields.fields) || []).filter(f => f.type === 'time').map(f => f.key));
+    const keep = o => { const out = {}; Object.entries(o || {}).forEach(([k, v]) => { if (!timeKeys.has(k)) out[k] = JSON.parse(JSON.stringify(v)); }); return out; };
+    S.sel = js.map(j => j.species);
+    S.spFields = {};
+    js.forEach(j => { S.spFields[j.species] = keep(j.fields); });
+    S.itemFields = keep(d.fields);
+    S.dirty = true;
+    renderSpeciesPanel(); renderFieldsPanel();
+    if (typeof staySpeciesChanged === 'function') staySpeciesChanged();
+    toast(`${t('cp_done')}: ${S.sel.map(c => spLabel(c)).join(', ')}`);
+  } catch (e) { toast(e.message, 'error'); }
+}
 // → キー: 種にチェックがあって未保存なら確定してから次へ、なければそのまま次へ（← は前へ）
 async function confirmOrStep(step) {
   if (!S.cur || S.busy) return;
@@ -334,6 +361,7 @@ function wireJudge() {
   $('#btnFav').onclick = toggleFavorite;
   $('#btnTime').onclick = () => S.cur && timeDialog();
   $('#btnClear').onclick = clearJudgement;
+  $('#btnCopyPrev').onclick = copyPrevious;
   $('#btnUndo').onclick = undoLast;
   $('#btnOtherSpecies').onclick = () => otherSpeciesDialog();
   $('#btnSpKeys').onclick = () => S.project && speciesKeysDialog();      // 種を選ぶショートカットキーを決める（species.js。確認事項 154 回目）

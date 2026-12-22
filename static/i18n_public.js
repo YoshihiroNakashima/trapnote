@@ -2,6 +2,9 @@
    1) 新しく足した文（どの版でも使う）: Object.assign で I18N に足す
    2) 版ごとに言い換える文（I18N_ED）: 公開する版（公開版と Lite）では「横断プロジェクト」という言葉を画面に出さない、など。t() が先にここを見る */
 Object.assign(I18N.ja, {
+  // 1 つ前の記録を写す（確認事項 185 回目）
+  copy_prev: '前の記録を写す', copy_prev_tip: '一覧で 1 つ上の動画・画像の記録（種、個体数などの項目）を、この欄に写します。保存はしません。確かめてから、Enter か → で確定してください（C を種のキーにしているときは、このボタンで）',
+  cp_first: '一覧のいちばん上です。前の記録がありません', cp_none: '1 つ前の動画・画像には、人が付けた記録がありません', cp_done: '前の記録を写しました（まだ保存していません）',
   // CSV の取り込み: 項目の列（個体数、追加項目）と、「項目だけ」の選び方（確認事項 184 回目）
   im_mode: '取り込む内容', im_mode_all: '種と項目（確認済みの対象は飛ばす）', im_mode_fields: '項目だけ（種と確認の状態は変えない）',
   im_mode_help_all: 'CSV の種を判定として入れ、下で選んだ項目の値も入れます。確認済みの対象は、種も項目も変えません。',
@@ -211,6 +214,9 @@ Object.assign(I18N.ja, {
   stn_now_none: '選んでいない（CSV に、フォルダの各階層の列が出る）', stn_now_lv: '開いたフォルダから {lv} 段目（例: {name}）', stn_now_custom: 'パターンで指定: {pattern}',
 });
 Object.assign(I18N.en, {
+  // copy the previous record
+  copy_prev: 'Copy previous', copy_prev_tip: 'Copies the record of the item just above in the list (species, and fields such as the count) into this panel. Nothing is saved: check it, then confirm with Enter or → (use this button when C is the key of a species)',
+  cp_first: 'This is the first item of the list; there is no previous record', cp_none: 'The previous item has no record entered by a person', cp_done: 'Copied the previous record (not saved yet)',
   // Import CSV: columns of fields (count, extra fields) and the "fields only" choice
   im_mode: 'What to import', im_mode_all: 'Species and fields (verified items are skipped)', im_mode_fields: 'Fields only (species and verification are left as they are)',
   im_mode_help_all: 'The species in the CSV are imported as judgements, together with the values of the fields chosen below. Verified items are left unchanged, species and fields alike.',

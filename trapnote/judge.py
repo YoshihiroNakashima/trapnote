@@ -86,11 +86,11 @@ def build_where(f: dict) -> tuple[str, list]:
     ai = str(f.get("species_src") or "") == "ai"
     if ai:
         exists = "EXISTS (SELECT 1 FROM json_each(items.auto_json, '$.species') e WHERE json_extract(e.value, '$.species') {cond})"
-        count = "(SELECT COUNT(DISTINCT json_extract(e.value, '$.species')) FROM json_each(items.auto_json, '$.species') e WHERE json_extract(e.value, '$.species') NOT IN ('empty','area','human','vehicle'))"
+        count = "(SELECT COUNT(DISTINCT json_extract(e.value, '$.species')) FROM json_each(items.auto_json, '$.species') e WHERE json_extract(e.value, '$.species') NOT IN ('empty','area','human','vehicle','poor_visibility'))"
         has = "items.auto_json IS NOT NULL AND "
     else:
         exists = "EXISTS (SELECT 1 FROM judgements j WHERE j.item_id = items.id AND (items.status = 'verified' OR j.origin IN ('csv','manual')) AND j.species {cond})"
-        count = "(SELECT COUNT(DISTINCT j.species) FROM judgements j WHERE j.item_id = items.id AND (items.status = 'verified' OR j.origin IN ('csv','manual')) AND j.species NOT IN ('empty','area','human','vehicle'))"
+        count = "(SELECT COUNT(DISTINCT j.species) FROM judgements j WHERE j.item_id = items.id AND (items.status = 'verified' OR j.origin IN ('csv','manual')) AND j.species NOT IN ('empty','area','human','vehicle','poor_visibility'))"
         has = ""
     if sp == "none":
         w.append("NOT " + exists.format(cond="IS NOT NULL"))
@@ -164,8 +164,8 @@ def build_where(f: dict) -> tuple[str, list]:
         w.append("items.det_state = 1 AND items.cls_state = 1 AND COALESCE(json_extract(items.cls_json, '$.n_crops'), 0) > 0")
     elif det == "train":                     # 学習に入る: 確認済みで学習枠があり、学習から外しておらず、「不明」「人」「車」「有効範囲」だけではない（動物なしの枠は「動物なし」の見本として入る）
         w.append("items.status = 'verified' AND items.det_state = 1 AND items.cls_state = 1 AND COALESCE(json_extract(items.cls_json, '$.n_crops'), 0) > 0 AND items.train_exclude = 0 "
-                 "AND NOT EXISTS (SELECT 1 FROM judgements j WHERE j.item_id = items.id AND j.species = 'unknown') "
-                 "AND EXISTS (SELECT 1 FROM judgements j WHERE j.item_id = items.id AND j.species NOT IN ('human', 'vehicle', 'area', 'unknown'))")
+                 "AND NOT EXISTS (SELECT 1 FROM judgements j WHERE j.item_id = items.id AND j.species IN ('unknown', 'poor_visibility')) "
+                 "AND EXISTS (SELECT 1 FROM judgements j WHERE j.item_id = items.id AND j.species NOT IN ('human', 'vehicle', 'area', 'unknown', 'poor_visibility'))")
     sy = f.get("stay")                       # 滞在時間の手動計測と有効範囲の枠（trapnote/stay.py）: todo（未計測の動画）/ done（計測済み。侵入なしも）/ passes（通過あり）/ none（侵入なし）/ area（枠を描いた対象）/ noarea（同じフォルダに枠がない動画）
     if sy == "todo":
         w.append("items.kind = 'video' AND items.stay_state = 0")
@@ -360,8 +360,11 @@ def facets(db: Database) -> dict:
                db.q("SELECT folder, COUNT(*), SUM(status='verified'), SUM(favorite) FROM items WHERE missing=0 GROUP BY folder ORDER BY folder")]
     by_station = [dict(station=r[0], total=r[1], verified=r[2]) for r in
                   db.q("SELECT COALESCE(station,''), COUNT(*), SUM(status='verified') FROM items WHERE missing=0 GROUP BY station ORDER BY station")]
+    # フォルダと、その中にある地点（フォルダの木で選んだ所と、絞り込みの「地点」の欄をそろえるのに使う。ふつうは 1 フォルダ 1 地点）
+    folder_stations = [[r[0], r[1]] for r in
+                       db.q("SELECT DISTINCT folder, station FROM items WHERE missing=0 AND station IS NOT NULL AND station != '' ORDER BY folder, station")]
     return dict(stations=stations, seasons=seasons, assignees=assignees, batches=batches, counts=counts, total=total, missing=missing,
-                meta_pending=meta_pending, species_counts=sp_counts, by_station=by_station, folders=folders, favorites=favorites, corrected=corrected,
+                meta_pending=meta_pending, species_counts=sp_counts, by_station=by_station, folders=folders, folder_stations=folder_stations, favorites=favorites, corrected=corrected,
                 det_done=det_done, low=low, agree=dict(match=agree.get(1, 0), partial=agree.get(2, 0), mismatch=agree.get(3, 0), auto=auto_n, rechecked=recheck_n), excluded=excluded, stay=stay)
 
 

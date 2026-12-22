@@ -18,6 +18,9 @@ FIXED = [
     dict(code="vehicle", name_ja="車", name_en="Vehicle", csv_label="Vehicle", speciesnet="vehicle", key="V"),
     dict(code="area", name_ja="有効範囲", name_en="Area", csv_label="Area", speciesnet="", key="A"),
     dict(code="unknown", name_ja="不明", name_en="Unknown", csv_label="Unknown", speciesnet="", key="U"),
+    # 視界不良: レンズの曇り・雪・蜘蛛の巣・暗さなどで、写っているものを判定できない動画（確認事項 185 回目）。「不明」（動物はいるが種が分からない）とは別に数えられるように分けた。
+    # キーは付けない（すでに使われているプロジェクトの、種のキーとぶつからないように）
+    dict(code="poor_visibility", name_ja="視界不良", name_en="Poor visibility", csv_label="PoorVisibility", speciesnet="", key=""),
 ]
 FIXED_CODES = {f["code"] for f in FIXED}
 # 判定の画面が、種のキーより先に使うキー（Space 再生・停止 / , . < > コマ送り / [ ] 再生の速さ。static/app.js の onKey）。種のキーにしても届かないので、set_keys では付けさせない
@@ -63,6 +66,7 @@ SYNONYMS = {
     "vehicle": "vehicle", "car": "vehicle", "cars": "vehicle", "bike": "vehicle", "truck": "vehicle", "車": "vehicle",
     "empty": "empty", "none": "empty", "blank": "empty", "noanimal": "empty", "nothing": "empty", "null": "empty", "なし": "empty",
     "unknown": "unknown", "unk": "unknown", "unidentified": "unknown", "不明": "unknown", "area": "area", "有効範囲": "area",
+    "poorvisibility": "poor_visibility", "poor_visibility": "poor_visibility", "視界不良": "poor_visibility",
 }
 # 鳥の種名（ローマ字・和名・学名の一部）を含む表記は「鳥類（種不明）」の当たりにする（Kiji、KijiHato、Shirohara、Phasianidae、B_Hiyodori など。対応表で変えられる）
 # 英数字の 5 文字以上と仮名・漢字は部分一致、4 文字は前方・後方一致、3 文字以下は完全一致（Banana が鳥にならないように）
@@ -744,7 +748,7 @@ class SpeciesList:
         for code, v in (keys or {}).items():
             code = str(code)
             if code in FIXED_CODES:
-                raise ValueError(T("固定項目（動物なし・人・車・有効範囲・不明）のキーは変えられません", "The keys of the fixed items (Empty, Human, Vehicle, Area, Unknown) cannot be changed"))
+                raise ValueError(T("固定項目（動物なし・人・車・有効範囲・不明・視界不良）のキーは変えられません", "The keys of the fixed items (Empty, Human, Vehicle, Area, Unknown, Poor visibility) cannot be changed"))
             raw = "" if v is None else str(v)
             k = raw.strip()[:1]
             k = k.upper() if len(k.upper()) == 1 else k

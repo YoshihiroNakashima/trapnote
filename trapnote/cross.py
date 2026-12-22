@@ -30,7 +30,7 @@ from .lang import T
 
 log = logging.getLogger(__name__)
 HUMAN_ORIGINS = ("csv", "manual")
-NOT_SPECIES = {"human", "vehicle", "unknown", "area"}      # 種ごとの抽出で既定では外す固定項目（empty = 動物なしは残す）
+NOT_SPECIES = {"human", "vehicle", "unknown", "area", "poor_visibility"}      # 種ごとの抽出で既定では外す固定項目（empty = 動物なしは残す）
 ITEM_COPY_SKIP = {"id", "rel_path", "rel_key", "folder", "src_dir", "src_id", "src_rel", "batch", "imported_at", "src_updated_at", "src_sig",
                   "orig_rel_path", "orig_size", "archived_at", "assignee",
                   "stay_state", "stay_sec", "area_state"}      # 滞在時間と枠の要約の列は、中身（areas / stay 表）を写す所でだけ付ける（stay.copy_item）

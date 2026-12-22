@@ -33,7 +33,7 @@ DEFAULT_FIELDS = [
 
 
 # 種の行ごとの項目（個体数・性別など）を持たない固定項目。判定の欄（static/judge.js の renderFieldsPanel）も、この 2 つには項目を出さない
-NO_SPECIES_FIELDS = ("empty", "area")
+NO_SPECIES_FIELDS = ("empty", "area", "poor_visibility")
 
 
 def species_values(defs: list[dict], stored: dict | None, species: str | None) -> dict:

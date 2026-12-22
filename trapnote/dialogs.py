@@ -1,5 +1,9 @@
 """OS の「開く」「保存」の窓（tkinter）を別プロセスで出して、選ばれた絶対パスを返す（areacheck の dialogs.py と同じ）。
-Mac で tkinter がなければ osascript で代わりに出す"""
+Mac で tkinter がなければ osascript で代わりに出す。
+
+Mac では、窓を出す前に、このプロセスを手前のアプリにする（確認事項 185 回目）。しないと、窓はブラウザの後ろに出て、Dock の Python のアイコンを
+クリックするまで見えない。AppKit の [NSApp activateIgnoringOtherApps:YES] を、ctypes から呼ぶ（PyObjC は入れていない）。呼べなくても、窓は出す。
+kind = "selfcheck" は、窓を出さずに、手前にする呼び出しが通るかだけを見る（tests/test_dialogs_mac.py）"""
 from __future__ import annotations
 
 import asyncio
@@ -26,6 +30,35 @@ try:
 except Exception:
     pass
 root.update_idletasks()
+
+def mac_front():
+    # macOS: make this process the active application, so that the dialog opens in front. Returns whether it became active (None = not known)
+    if sys.platform != "darwin":
+        return None
+    try:
+        import ctypes, ctypes.util
+        objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
+        objc.objc_getClass.restype = ctypes.c_void_p
+        objc.objc_getClass.argtypes = [ctypes.c_char_p]
+        objc.sel_registerName.restype = ctypes.c_void_p
+        objc.sel_registerName.argtypes = [ctypes.c_char_p]
+        ident = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(("objc_msgSend", objc))
+        act = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool)(("objc_msgSend", objc))
+        flag = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)(("objc_msgSend", objc))
+        app = ident(objc.objc_getClass(b"NSApplication"), objc.sel_registerName(b"sharedApplication"))
+        if not app:
+            return None
+        act(app, objc.sel_registerName(b"activateIgnoringOtherApps:"), True)
+        root.update()
+        return bool(flag(app, objc.sel_registerName(b"isActive")))
+    except Exception:
+        return None
+
+front = mac_front()
+if kind == "selfcheck":
+    sys.stdout.write("front=%s platform=%s tk=%s" % (front, sys.platform, tk.TkVersion))
+    sys.stdout.flush()
+    os._exit(0)
 kw = {}
 if initial and os.path.isdir(initial):
     kw["initialdir"] = initial

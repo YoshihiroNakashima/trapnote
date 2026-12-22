@@ -20,7 +20,7 @@ from .lang import T
 DEFAULT_N = 100
 TARGET = "items.status='auto' AND EXISTS (SELECT 1 FROM judgements j WHERE j.item_id=items.id)"       # 一括確定の対象（judge.bulk_verify と同じ）
 UNBOXED = "items.det_state = 1 AND items.n_boxes = 0"                                                  # 検出済みで、枠が付かなかった
-NOT_ANIMAL = ("empty", "area", "human", "vehicle")
+NOT_ANIMAL = ("empty", "area", "human", "vehicle", "poor_visibility")
 
 
 def pool_ids(db: Database, f: dict) -> list[int]:

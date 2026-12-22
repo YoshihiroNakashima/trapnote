@@ -243,7 +243,7 @@ For a new project, the window "Choose the station folder" opens after the folder
 The species shown in the right-hand panel, and the species that Auto ID can assign, come from the species list. Auto ID assigns only species marked "Use" in the list; other animals become "Unknown". Register the species that can occur at your study site before running Auto ID.
 
 - A project created with the Japanese screen starts with 31 entries, mainly Japanese mammals. "Bird (species not determined)" is also enabled from the start.
-- A project created with the English screen starts with no species ("Empty", "Human", "Vehicle", "Area" and "Unknown" are always there). The country of the study area is not set either.
+- A project created with the English screen starts with no species ("Empty", "Human", "Vehicle", "Area", "Unknown" and "Poor visibility" are always there). The country of the study area is not set either.
 
 1. Click "Register species" on the toolbar.
 2. Type the country name or its three-letter ISO code (for example KEN) in "Country of the study area". The candidate species of that country (the species that SpeciesNet, the AI of Auto ID, knows) appear at once in the lower part of the window. Auto ID removes candidates that do not occur in the country.
@@ -312,6 +312,8 @@ Click a video in the list to play it. Check the judgement in the right-hand pane
 - **The AI judgement is right**: press Enter. The judgement is confirmed and the next video opens.
 - **The AI judgement is wrong**: change the species checkboxes, then press Enter. Species that have a key can also be toggled with that key. If a video shows two or more species, tick all of them.
 - **No animal in the video**: press N (Empty) and then Enter. Use H for a person, V for a vehicle and U (Unknown) when the species cannot be told. A (Area) is the item for videos taken to check a camera's detection area.
+- **Nothing can be judged**: tick "Poor visibility" for a video in which the view is blocked by a fogged lens, snow, a spider web, darkness and the like (it has no key). It is counted separately from "Unknown" (an animal is there, but its species cannot be told). It carries no fields such as the count, and it is not used for retraining.
+- **Same as the video before**: press C, or click "Copy previous", to put the record of the video just above in the list (the species, and fields such as the count) into the panel. Nothing is saved yet: check it and confirm with Enter. Fields holding seconds (start and end of a behaviour), the note and the staying time are not copied. A video above that still carries only the AI's judgement (not verified) is not copied.
 - **Confirmed by mistake**: Ctrl+Z undoes the last confirmation. To fix it later, open the video and set the judgement again, or click "Clear".
 
 The bar under the video shows the progress of playback. Moving the round knob (or clicking on the bar) jumps to that position and pauses the video. Press Space or the play button to continue.
@@ -347,7 +349,7 @@ The CSV has **one row per video and species**. A video showing two species gives
 | Season, Station, File | Survey round, station and file name |
 | DateTime | Recording time (for example `2026/10/20 19:05:21`) |
 | DateTimeCorrected | The time after correcting the camera clock. The same as DateTime if no correction was made |
-| Species | Species ("CSV label" in the species list; Empty for no animal, Human, Vehicle, Unknown) |
+| Species | Species ("CSV label" in the species list; Empty for no animal, Human, Vehicle, Unknown, PoorVisibility for poor visibility) |
 | Species_ja, Species_sci | Japanese name and scientific name |
 | Status, Verified, VerifiedBy | Verification status and who verified the video |
 | Note, Favorite | Note and favourite mark |
@@ -377,7 +379,7 @@ The controls above the list narrow down which videos are shown.
 | Sorting | Station and date, date, name, status, confidence and more |
 | ★ | Show favourites only |
 
-Filters work independently of the folder selected in the tree, and they are kept the next time you start TrapNote. While a filter is active, a blue "Filters on n ✕" badge appears next to the count. **If the list is empty, click this badge first to clear the filters.**
+Filters are applied together with the folder selected in the tree, and they are kept the next time you start TrapNote. The folder tree and the station box move together: choosing the folder of a station in the tree shows that station in the box, and choosing "All stations" or another station in the box moves the selection in the tree up to a folder that holds it. While a filter is active, a blue "Filters on n ✕" badge appears next to the count. **If the list is empty, click this badge first to clear the filters.**
 
 "Advanced search" opens a separate window for detailed conditions (several stations or species to include or exclude, time of day, video length, recorded fields). Frequently used conditions can be saved.
 
@@ -660,6 +662,7 @@ Good to know:
 | Empty | blank |
 | Human, Vehicle | human, vehicle |
 | Unknown | unknown |
+| Poor visibility | unknown (with visibility:poor in observationTags) |
 | Area | human (with cameraSetupType calibration) |
 | No judgement | unclassified (unknown for "Check" videos, where the AI did not suggest a species) |
 
@@ -849,6 +852,7 @@ The `data` folder inside the install folder (`C:\TrapNote`) holds the app-wide s
 |---|---|
 | Enter | Confirm and go to the next video (Ctrl+Enter inside the note box) |
 | Ctrl+Z | Undo the last confirmation |
+| C | Copy the record of the video before into the panel (nothing is saved; when C is the key of a species, use the "Copy previous" button) |
 | Digits, letters | Toggle species (as set with "Keys…" in the right-hand panel or in the "Key" column of the species list; see [4.6](#46-watching-and-confirming-videos)) |
 | N / H / V / A / U | Empty / Human / Vehicle / Area / Unknown |
 | → / ← | Next / previous video (if species are ticked, the judgement is confirmed before moving). PageDown / PageUp do the same |
@@ -895,6 +899,7 @@ If you start one edition while another is running, the running one is stopped an
 | Installation fails part way | See `install.log` in the install folder. If an existing Python environment seems to be the cause, tick "Do not reuse an existing Python environment (trapnote); create it in a private Miniforge" in the installer and try again |
 | On a Mac, `conda env create` stops with "No matching distribution found for torch" | The Mac has an Intel processor. TrapNote needs an Apple silicon Mac (M1 or later), because current versions of PyTorch are not distributed for Intel Macs |
 | The list is empty | Click "Filters on n ✕" next to the count to clear the filters. Also check that a different folder is not selected in the folder tree, and that the extensions control is not limited to extensions you do not have |
+| On a Mac, no window appears after clicking "Choose…" | The window for choosing a folder may have opened behind the browser. Click the Python icon in the Dock to bring it to the front. You can also paste the path of the folder into the box and press Enter |
 | Added videos do not appear in the list | Click "Rescan" |
 | The "Auto ID" window says "torch / megadetector / speciesnet are not installed" | The parts that run the AI are missing. Run the installer again |
 | The models cannot be downloaded | The first Auto ID needs an internet connection (the models come from GitHub and Kaggle). Check that your organisation's network does not block them |
@@ -925,7 +930,7 @@ If the problem persists, report it on GitHub Issues or to the person who gave yo
 | Verified | A judgement confirmed by a person. The CSV and retraining treat it as a correct record |
 | Check | The flag for videos on which the AI was not confident enough to suggest a species |
 | Detection box | A rectangle showing where the AI found an animal, a person or a vehicle |
-| Fixed items | Items that exist in every project besides the species (Empty, Human, Vehicle, Area, Unknown) |
+| Fixed items | Items that exist in every project besides the species (Empty, Human, Vehicle, Area, Unknown, Poor visibility) |
 | Extra fields | Fields you added yourself, such as group size or behaviour |
 | Effective area | The fixed area in front of the camera that is used for density estimation (REST model). It is drawn as a polygon on the video. The fixed item "Area" marks the videos that show this area |
 | Staying time | The time an animal spends inside the effective area |

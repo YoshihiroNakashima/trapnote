@@ -12,7 +12,7 @@ TrapNote の記録との対応
   media        1 行 = 動画・静止画 1 つ。mediaID = 相対パス、timestamp = 撮影日時（時計のずれを直していれば、直したあと）＋ 時差、
                filePath = 動画のフォルダ（ルート）からの相対パス、filePublic = false
   observations 1 行 = 動画 1 本 × 種 1 つ（observationLevel = event。動画 1 本を 1 つの event とみなす。eventID = mediaID、eventStart = 撮影日時、eventEnd = ＋ 動画の長さ）。
-               種 → animal ＋ scientificName（種リストの学名）、動物なし → blank、人 → human、車 → vehicle、不明 → unknown、
+               種 → animal ＋ scientificName（種リストの学名）、動物なし → blank、人 → human、車 → vehicle、不明 → unknown、視界不良 → unknown ＋ observationTags に visibility:poor、
                有効範囲 → human ＋ cameraSetupType = calibration。判定のない動画 → unclassified（要確認の印があれば unknown）。
                確認済み・CSV 由来の判定 → classificationMethod = human、AI の判定のまま → machine（確からしさを classificationProbability に）。
                追加項目の 個体数・性別・行動・成長段階・個体 ID は count・sex・behavior・lifeStage・individualID へ（_role。キーか名前で見分ける）、
@@ -727,6 +727,9 @@ def export_camtrapdp(project, out_dir: str, f: dict | None = None, meta: dict | 
                         obs(code, "blank", **kw)
                     elif code in ("human", "vehicle", "unknown"):
                         obs(code, code, **kw)
+                    elif code == "poor_visibility":        # 視界不良: Camtrap DP に当てはまる値がないので unknown にして、わけを observationTags に書く
+                        kw["observationTags"] = " | ".join(x for x in (kw.get("observationTags"), "visibility:poor") if x)
+                        obs(code, "unknown", **kw)
                     elif code == "area":                   # 有効範囲の確認用に撮った動画（人がカメラの前を歩く）
                         obs(code, "human", cameraSetupType="calibration", **kw)
                     else:

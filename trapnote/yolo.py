@@ -246,7 +246,7 @@ def export_yolo(project, out_dir: str, f: dict | None = None, per_species: bool 
         if progress and k % 50 == 0:
             progress(k, len(rows_all))
         human = human_codes(it["status"], [dict(species=j["species"], origin=j.get("origin")) for j in js])
-        animals = [c for c in human if c not in ("area", "human", "vehicle", "empty", "unknown")]
+        animals = [c for c in human if c not in ("area", "human", "vehicle", "empty", "unknown", "poor_visibility")]
         first = animals[0] if animals else (next(iter(human)) if human else None)
         folder = (label_of.get(first, first) if first else "Unlabeled") if per_species else ""
         folder = re.sub(r'[\\/:*?"<>|]+', "_", folder)

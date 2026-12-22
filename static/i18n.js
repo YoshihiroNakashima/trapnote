@@ -110,7 +110,7 @@ const I18N = {
     add_record: '＋ 記録を足す', now_time: '再生位置', fields_item: '動画・画像ごとの項目',
     saved: '確定しました', undone: '取り消しました', cleared: '判定を消しました', last_item: '最後の対象です', first_item: '最初の対象です',
     need_species: '種を 1 つ以上選ぶか、「動物なし」などを選んでください',
-    keys_body: 'Space 再生・停止 / → 次の対象（種にチェックがあれば確定してから）/ ← 前の対象 / , . コマ送り（< > で 10 コマ）/ F お気に入り / 1〜9 と文字キー 種の切り替え（種の欄の「キー設定」で決める）/ N 動物なし / H 人 / V 車 / A 有効範囲 / U 不明 / Enter 確定して次へ / Ctrl+Z 取り消し / L ループ / B 暗い動画の補正 / [ ] 再生の速さ / - + 補正を弱く・強く / ↑ ↓ 学習に使う枠の前・次のフレームへ / Home 動画の先頭へ（End 最後へ）/ Esc 窓を閉じる',
+    keys_body: 'Space 再生・停止 / → 次の対象（種にチェックがあれば確定してから）/ ← 前の対象 / , . コマ送り（< > で 10 コマ）/ F お気に入り / 1〜9 と文字キー 種の切り替え（種の欄の「キー設定」で決める）/ N 動物なし / H 人 / V 車 / A 有効範囲 / U 不明 / Enter 確定して次へ / C 前の記録を写す / Ctrl+Z 取り消し / L ループ / B 暗い動画の補正 / [ ] 再生の速さ / - + 補正を弱く・強く / ↑ ↓ 学習に使う枠の前・次のフレームへ / Home 動画の先頭へ（End 最後へ）/ Esc 窓を閉じる',
     // 窓
     cancel: 'キャンセル', ok: 'OK', close: '閉じる', save: '保存', pick: '選ぶ…', run: '実行',
     open_title: 'プロジェクトを開く', open_help: 'メディアのルートフォルダ（地点ごとのフォルダが入っている親フォルダ）を選ぶと、その中に TrapNote フォルダを作って結果をまとめます。元の動画や画像は動かしません。既存のプロジェクト（TrapNote フォルダ）を選んでもよい。',
@@ -346,7 +346,7 @@ const I18N = {
     add_record: '+ Add record', now_time: 'Current time', fields_item: 'Per video / image',
     saved: 'Confirmed', undone: 'Undone', cleared: 'Judgement cleared', last_item: 'Last item', first_item: 'First item',
     need_species: 'Select at least one species, or "Empty" etc.',
-    keys_body: 'Space play/pause / → next item (confirming first if species are checked) / ← previous item / , . step frame (< > 10 frames) / F favourite / 1–9 and letter keys toggle species (set with "Keys…" above the species) / N Empty / H Human / V Vehicle / A Area / U Unknown / Enter confirm and next / Ctrl+Z undo / L loop / B brighten dark video / [ ] speed / - + weaker / stronger boost / ↑ ↓ previous / next training box / Home start of the video (End last frame) / Esc close dialog',
+    keys_body: 'Space play/pause / → next item (confirming first if species are checked) / ← previous item / , . step frame (< > 10 frames) / F favourite / 1–9 and letter keys toggle species (set with "Keys…" above the species) / N Empty / H Human / V Vehicle / A Area / U Unknown / Enter confirm and next / C copy the previous record / Ctrl+Z undo / L loop / B brighten dark video / [ ] speed / - + weaker / stronger boost / ↑ ↓ previous / next training box / Home start of the video (End last frame) / Esc close dialog',
     cancel: 'Cancel', ok: 'OK', close: 'Close', save: 'Save', pick: 'Choose…', run: 'Run',
     open_title: 'Open project', open_help: 'Choose the media root folder (the parent of the station folders). A TrapNote folder is created inside it to hold the results; the original videos and images are never moved. You can also choose an existing project (TrapNote folder).',
     recent: 'Recent projects', pick_folder: 'Choose folder…', create_q: 'There is no project in this folder yet. Create a TrapNote folder and start?', create: 'Create',

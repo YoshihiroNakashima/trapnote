@@ -153,9 +153,32 @@ function fillSelect(sel, opts, value) {
   sel.innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
   sel.value = value; if (sel.value !== value) sel.value = opts.length ? opts[0][0] : '';
 }
+/* フォルダの木で選んだ所と、絞り込みの「地点」の欄をそろえる（確認事項 185 回目）。
+   木で地点のフォルダを選ぶと、一覧はその地点だけになるのに、「地点」の欄は「すべての地点」のままで、どちらが効いているのか分からなかった。
+   木で選んだフォルダの中が 1 地点だけなら、欄にもその地点を出す（条件は木が持つ。S.filter.station は空のまま）。
+   欄で「すべての地点」や、木の外の地点を選んだら、木の選択を、その地点が入る所まで上げる */
+function stationsUnder(prefix) {
+  const out = new Set();
+  ((S.facets && S.facets.folder_stations) || []).forEach(([folder, st]) => { if (!prefix || folder === prefix || String(folder).startsWith(prefix + '/')) out.add(st); });
+  return out;
+}
+function treeStation() {      // 木で選んだフォルダの中が 1 地点だけなら、その地点。そうでなければ ''
+  const p = S.filter.folder_prefix || '';
+  if (!p) return '';
+  const u = stationsUnder(p);
+  return u.size === 1 ? [...u][0] : '';
+}
+function stationChosen(v) {   // 「地点」の欄で v を選んだ
+  let p = S.filter.folder_prefix || '';
+  const up = q => (q.includes('/') ? q.slice(0, q.lastIndexOf('/')) : '');
+  if (p && !v) { while (p && stationsUnder(p).size <= 1) p = up(p); }      // すべての地点: 地点が 2 つ以上入る所まで上がる（なければ、いちばん上）
+  else if (p && v) { while (p && !stationsUnder(p).has(v)) p = up(p); }     // 木の外の地点: その地点が入る所まで上がる
+  S.filter.folder_prefix = p;
+  S.filter.station = (v && v === treeStation()) ? '' : v;                   // 木が同じ地点を指していれば、条件は木に任せる
+}
 function renderFilters() {
   const f = S.facets || { stations: [], seasons: [], assignees: [], species_counts: {} };
-  fillSelect($('#fStation'), [['', t('all_stations')]].concat((f.stations || []).map(s => [s, s])), S.filter.station);
+  fillSelect($('#fStation'), [['', t('all_stations')]].concat((f.stations || []).map(s => [s, s])), S.filter.station || treeStation());
   fillSelect($('#fSeason'), [['', t('all_seasons')]].concat((f.seasons || []).map(s => [s, s])), S.filter.season);
   $('#fSeason').classList.toggle('hidden', !(f.seasons || []).length);
   const bt = (f.batches || []).filter(Boolean);
@@ -230,7 +253,10 @@ function renderTree() {
     div.onclick = e => {
       const tg = e.target.closest('.tog');
       if (tg && tg.textContent) { S.treeOpen[tg.dataset.tog] = tg.textContent !== '▾'; saveUi(); renderTree(); return; }
-      S.filter.folder_prefix = div.dataset.p; saveUi(); renderTree(); reloadList();
+      S.filter.folder_prefix = div.dataset.p;
+      // 「地点」の欄で選んであった地点が、このフォルダの中になければ外す（0 件になるので）。同じ地点なら、条件は木に任せる
+      if (S.filter.station && (!stationsUnder(div.dataset.p).has(S.filter.station) || S.filter.station === treeStation())) S.filter.station = '';
+      saveUi(); renderTree(); renderFilters(); reloadList();
     };
   });
 }
@@ -899,9 +925,10 @@ function wire() {
   $('#jobInfo').onclick = () => jobsDialog();
   $('#btnLang').onclick = async () => { const lang = LANG === 'ja' ? 'en' : 'ja'; S.settings = await api('/api/settings', { language: lang }); LANG = lang; applyLang(); renderFilters(); renderWindow(true); renderCounts(); renderTree(); if (S.cur) { renderItemHead(S.cur); renderSpeciesPanel(); renderFieldsPanel(); } renderTarget(); if (typeof renderStay === 'function') { renderStay(); stayConfirmLabel(); if (AE.on) aeButtons(); } };
   $('#btnQuit').onclick = quitApp;
-  ['fStation', 'fSeason', 'fBatch', 'fStatus', 'fAssignee'].forEach(id => {
+  ['fSeason', 'fBatch', 'fStatus', 'fAssignee'].forEach(id => {
     $('#' + id).addEventListener('change', () => { S.filter[id.slice(1).toLowerCase()] = $('#' + id).value; saveUi(); reloadList(); });
   });
+  $('#fStation').addEventListener('change', () => { stationChosen($('#fStation').value); saveUi(); renderTree(); renderFilters(); reloadList(); });      // フォルダの木とそろえる
   // 絞り込みの品書き（種、表示する拡張子）: ボタンで開け閉め。外を押すか Esc で閉じる。片方を開けたら、もう片方は閉じる
   const pops = ['#fSpeciesPop', '#fExtPop'];
   const closePops = except => pops.forEach(sel => { if (sel !== except) $(sel).classList.add('hidden'); });
@@ -953,7 +980,12 @@ function onKey(e) {
   }
   if (modalOpen()) { if (e.key === 'Escape') { closeModal(); e.preventDefault(); } return; }
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && inInput(e)) { e.preventDefault(); confirmAndNext(); return; }
-  if (inInput(e)) { if (e.key === 'Escape') e.target.blur(); return; }
+  // 絞り込みの欄（選ぶ欄、チェック）にフォーカスが残っていても、← → Enter PageUp PageDown は、いつもの意味にする（確認事項 185 回目）。
+  // 欄を選び直すとフォーカスは外すが、開いて変えずに閉じたときなどは残る。残っていると、← → は欄の値（地点など）を変えてしまい、判定は保存されず、一覧が読み直される
+  const stray = inInput(e) && !isTextEntry(e.target) && !!(e.target.closest && e.target.closest('.list-tools')) && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey
+    && ['ArrowLeft', 'ArrowRight', 'Enter', 'PageUp', 'PageDown'].includes(key0);
+  if (stray) e.target.blur();
+  else if (inInput(e)) { if (e.key === 'Escape') e.target.blur(); return; }
   if (typeof stayKey === 'function' && stayKey(e)) return;      // 「滞在時間」を出している間の動画: Shift+Enter = いまの再生位置を記録（侵入 → 退出）。ほかのキーの意味は変えない（stay.js）
   const k = e.key;
   if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'z') { e.preventDefault(); undoLast(); return; }
@@ -974,6 +1006,7 @@ function onKey(e) {
   if (k === '[' || k === ']') { e.preventDefault(); cycleSpeed(k === ']' ? 1 : -1); return; }
   if (k.toLowerCase() === 'b' && !speciesKeyMap()['B'] && typeof cycleEnhance === 'function') { e.preventDefault(); cycleEnhance(); return; }     // 暗い動画の補正を順に
   if ((k === '-' || k === '+' || k === '=') && !speciesKeyMap()[k] && typeof stepEnhance === 'function') { e.preventDefault(); stepEnhance(k === '-' ? -1 : 1); return; }      // 補正を 1 段弱く・強く
+  if (k.toLowerCase() === 'c' && !speciesKeyMap()['C']) { e.preventDefault(); copyPrevious(); return; }      // 1 つ前の記録を写す（C を種のキーにしていれば、種のほう）
   if (k.toLowerCase() === 'l' && !speciesKeyMap()['L']) { e.preventDefault(); $('#vbLoop').checked = !$('#vbLoop').checked; $('#vbLoop').dispatchEvent(new Event('change')); return; }
   if (k.length === 1) { const code = speciesKeyMap()[k.toUpperCase()]; if (code && S.cur) { e.preventDefault(); toggleSpecies(code); } }
 }

@@ -31,7 +31,7 @@ const AE_COLOR = '#ff2fd6';      // 有効範囲の輪郭の、はじめの色�
 function areaColor() { const c = S.settings && S.settings.stay_area_color; return /^#[0-9a-f]{6}$/i.test(c || '') ? c : AE_COLOR; }
 const AE_HIT_V = 9, AE_HIT_E = 10, AE_MID_MIN = 18;      // つかめる距離（px）: 頂点、辺。辺がこれより短ければ、中点の ○ を出さない
 const ST_NOT_SPECIES = ['empty', 'area'];                // 通過の種にならない固定項目（動物なし、有効範囲の動画）
-const ST_NO_HOLD = ['empty', 'area', 'human', 'vehicle']; // これだけを選んだ動画では、Enter は滞在時間の記録にならない（測るものがない。いつものとおり確定して次へ）
+const ST_NO_HOLD = ['empty', 'area', 'human', 'vehicle', 'poor_visibility']; // これだけを選んだ動画では、Enter は滞在時間の記録にならない（測るものがない。いつものとおり確定して次へ）
 
 function stayHasVideo() { const v = player(); return !!(S.cur && S.cur.kind === 'video' && ST.id === S.cur.id && !v.classList.contains('hidden') && v.src); }
 function stayPanelOn() { return ST.panel; }

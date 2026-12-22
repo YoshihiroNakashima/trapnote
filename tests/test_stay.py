@@ -544,7 +544,7 @@ def test_page_loads_the_scripts_and_keeps_the_meaning_of_the_keys():
     # はじめの Enter は、滞在時間の入力に入るだけ（時刻は入れない。180 回目）。確定は、次へ進まない形で呼ぶ
     assert "if (!stayInMode()) { stayEnterMode(); return; }" in js
     assert "confirmAndNext({ noAdvance: true })" in js
-    assert "ST_NO_HOLD = ['empty', 'area', 'human', 'vehicle']" in js     # これだけの動画では、キーを取らない
+    assert "ST_NO_HOLD = ['empty', 'area', 'human', 'vehicle', 'poor_visibility']" in js     # これだけの動画では、キーを取らない
     assert "ST.on" not in js and "manualEnter" not in js
     app = _static("app.js")
     assert app.index("stayKey(e)") < app.index("if (k === 'Enter') { e.preventDefault(); confirmAndNext(); return; }")

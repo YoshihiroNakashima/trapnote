@@ -70,7 +70,7 @@ def test_species_list_starts_default_or_empty(tmp_path):
     b = SpeciesList(str(tmp_path / "b" / "species.csv"), initial="empty", sync=False)
     assert b.rows == [] and os.path.isfile(b.path)
     assert SpeciesList(b.path, initial="empty", sync=False).rows == []          # 開き直しても空のまま（「鳥類」の行を足さない）
-    assert [f["code"] for f in b.to_dict()["fixed"]] == ["empty", "human", "vehicle", "area", "unknown"]      # 固定の項目は、いつもある
+    assert [f["code"] for f in b.to_dict()["fixed"]] == ["empty", "human", "vehicle", "area", "unknown", "poor_visibility"]      # 固定の項目は、いつもある
     # 既定の一覧の 2 項目は、SpeciesNet v4 のラベルに合わせてある。前の値のリストは、開いたときに直る
     by = {r["code"]: r for r in a.rows}
     assert by["goat"]["speciesnet"] == "capra aegagrus hircus" and by["cetartiodactyla"]["speciesnet"] == "artiodactyla"

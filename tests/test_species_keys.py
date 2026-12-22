@@ -96,7 +96,7 @@ def test_species_keys_api(tmp_path, monkeypatch):
             d = await r.json()
             by = {x["code"]: x["key"] for x in d["species"]}
             assert by["fox"] == "F" and by["serow"] == "1" and by["boar"] == "" and by["deer"] == "2"
-            assert [x["key"] for x in d["fixed"]] == ["N", "H", "V", "A", "U"]
+            assert [x["key"] for x in d["fixed"]] == ["N", "H", "V", "A", "U", ""]      # 視界不良には、キーがない
             n = len(d["species"])
             r = await post("/api/species", dict(keys={"dog": "N"}))
             assert r.status == 400 and "動物なし" in (await r.json())["error"]

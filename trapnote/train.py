@@ -35,7 +35,7 @@ from .project import PROJECT_DEFAULTS
 from .lang import T
 
 log = logging.getLogger(__name__)
-SKIP_CODES = {"human", "vehicle", "unknown", "area"}
+SKIP_CODES = {"human", "vehicle", "unknown", "area", "poor_visibility"}
 TRAIN_DEFAULTS = {k: v for k, v in PROJECT_DEFAULTS.items() if k.startswith("train_")}     # 既定は project.py に
 CROP_SIZE = 480
 
@@ -372,8 +372,8 @@ def collect(project, opts: dict, progress=None, stop=None) -> dict:
         labels: list[str | None] = [None] * n
         static = [False] * n
         st_hint = [False] * n                            # 静止枠の印（設定に関わらず。学習フレームの既定で避けるため）
-        if "unknown" in human or not (animals or (human == {"empty"} and use_empty)):
-            pass                                         # 不明・人・車だけ: 学習には使わない（評価には使う）
+        if "unknown" in human or "poor_visibility" in human or not (animals or (human == {"empty"} and use_empty)):
+            pass                                         # 不明・視界不良が付いている、または人・車だけ: 学習には使わない（評価には使う）
         elif not animals:                                # 動物なしなのに枠がある → 誤検出として「動物なし」
             labels = ["empty"] * n
         else:
@@ -648,7 +648,7 @@ def item_crops(project, item_id: int) -> dict:
     # 学習フレーム: 人の種がまだなければ、モデルの第 1 種（auto_json ではなく枠の判定の多数）で仮に 1 枚（開いたときに止めるフレーム・確定で記録する枠の既定）
     if not animals and len(codes) and len(conf):
         tops = [codes[int(np.argmax(pc[k]))] for k in range(len(conf))]
-        guess = max(set(tops) - {"empty", "human", "vehicle", "unknown"} or {tops[0]}, key=tops.count)
+        guess = max(set(tops) - {"empty", "human", "vehicle", "unknown", "poor_visibility"} or {tops[0]}, key=tops.count)
         animals_for_default = {guess}
     else:
         animals_for_default = animals
