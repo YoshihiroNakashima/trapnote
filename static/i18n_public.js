@@ -2,6 +2,10 @@
    1) 新しく足した文（どの版でも使う）: Object.assign で I18N に足す
    2) 版ごとに言い換える文（I18N_ED）: 公開する版（公開版と Lite）では「横断プロジェクト」という言葉を画面に出さない、など。t() が先にここを見る */
 Object.assign(I18N.ja, {
+  // 画面の大きさに合わせる（確認事項 186 回目。layout.js）
+  bar_more: 'その他 ▾', bar_more_tip: '窓の幅に入りきらないボタンは、ここに入っています（窓を広げると、バーに戻ります）',
+  filt_bar: '絞り込みと並べ方', filt_bar_tip: '押すと、絞り込みと並べ方の欄を畳みます。もう一度押すと開きます', filt_sum: '（条件 {n}）',
+  vb_more_tip: '再生の設定（速さ、コマ送り、ループ、検出枠、補正など）。窓が低くてバーに入りきらないものが、ここに入っています',
   // 1 つ前の記録を写す（確認事項 185 回目）
   copy_prev: '前の記録を写す', copy_prev_tip: '一覧で 1 つ上の動画・画像の記録（種、個体数などの項目）を、この欄に写します。保存はしません。確かめてから、Enter か → で確定してください（C を種のキーにしているときは、このボタンで）',
   cp_first: '一覧のいちばん上です。前の記録がありません', cp_none: '1 つ前の動画・画像には、人が付けた記録がありません', cp_done: '前の記録を写しました（まだ保存していません）',
@@ -214,6 +218,10 @@ Object.assign(I18N.ja, {
   stn_now_none: '選んでいない（CSV に、フォルダの各階層の列が出る）', stn_now_lv: '開いたフォルダから {lv} 段目（例: {name}）', stn_now_custom: 'パターンで指定: {pattern}',
 });
 Object.assign(I18N.en, {
+  // fitting the screen to the size of the window (layout.js)
+  bar_more: 'More ▾', bar_more_tip: 'Buttons that do not fit in the width of the window are here (they return to the bar when the window is wider)',
+  filt_bar: 'Filters and sorting', filt_bar_tip: 'Click to fold the filter and sort boxes. Click again to open them', filt_sum: ' ({n} active) ',
+  vb_more_tip: 'Playback options (speed, frame steps, loop, boxes, boost and others). The controls that do not fit in the bar of a low window are here',
   // copy the previous record
   copy_prev: 'Copy previous', copy_prev_tip: 'Copies the record of the item just above in the list (species, and fields such as the count) into this panel. Nothing is saved: check it, then confirm with Enter or → (use this button when C is the key of a species)',
   cp_first: 'This is the first item of the list; there is no previous record', cp_none: 'The previous item has no record entered by a person', cp_done: 'Copied the previous record (not saved yet)',

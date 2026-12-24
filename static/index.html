@@ -29,6 +29,7 @@
     <button id="btnArchive" class="hidden" data-t="archive" data-title="archive_tip">保存用の変換</button>
     <button id="btnExport" data-t="export" data-title="export_tip">書き出し</button>
     <button id="btnMerge" data-t="merge" data-title="merge_tip">統合</button>
+    <button id="btnMore" class="hidden" data-t="bar_more" data-title="bar_more_tip">その他 ▾</button>
   </div>
   <div class="group right">
     <button id="jobInfo" class="jobs-btn" data-title="jobs_tip"><span class="dot"></span><span id="jobText"></span><span class="prog"><span id="jobBar"></span></span></button>
@@ -37,6 +38,7 @@
     <button id="btnLang" class="small" title="日本語 / English">EN</button>
     <button id="btnQuit" class="danger-outline" data-t="quit" data-title="quit_tip">終了</button>
   </div>
+  <div id="topMore" class="barpop hidden"></div>
 </header>
 <div id="targetBar"><span id="targetLabel"></span></div>
 <main>
@@ -45,6 +47,7 @@
   <aside id="listPane">
     <div id="folderTree" data-title="tree_tip"></div>
     <div id="splitTree" data-title="split_tip"></div>
+    <button type="button" id="filtBar" class="hidden" data-title="filt_bar_tip"><span id="filtArrow">▾</span> <span data-t="filt_bar">絞り込みと並べ方</span><span id="filtSum"></span></button>
     <div class="list-tools">
       <select id="fStation" data-title="filter_station"></select>
       <select id="fSeason" data-title="filter_season"></select>
@@ -90,17 +93,17 @@
       <button id="vbPrev" data-title="prev_item">◀</button>
       <button id="vbPlay" data-title="play_pause">▶</button>
       <button id="vbNext" data-title="next_item">▶|</button>
-      <button id="vbHome" class="small" data-title="step_home">⇤</button>
+      <span id="vbSteps" class="vb-grp"><button id="vbHome" class="small" data-title="step_home">⇤</button>
       <button id="vbBack10" class="small" data-title="step_back10">«</button>
       <button id="vbBack" class="small" data-title="step_back">‹</button>
       <button id="vbFwd" class="small" data-title="step_fwd">›</button>
-      <button id="vbFwd10" class="small" data-title="step_fwd10">»</button>
+      <button id="vbFwd10" class="small" data-title="step_fwd10">»</button></span>
       <span id="vbSliderWrap"><input id="vbSlider" type="range" min="0" max="1000" value="0" step="1"><canvas id="stayBand"></canvas></span>
       <span id="vbInfo">0.00 / 0.00</span>
       <span id="vbSpeed" class="vb-opt">
         <button class="small spd" data-v="0.5">½×</button><button class="small spd active" data-v="1">1×</button><button class="small spd" data-v="2">2×</button><button class="small spd" data-v="4">4×</button>
       </span>
-      <label class="vb-opt"><input type="checkbox" id="vbLoop"> <span data-t="loop">ループ</span></label>
+      <label class="vb-opt" id="vbLoopWrap"><input type="checkbox" id="vbLoop"> <span data-t="loop">ループ</span></label>
       <label class="vb-opt" id="vbBoxesWrap" data-title="boxes_tip"><input type="checkbox" id="vbBoxes"> <span data-t="boxes">検出枠</span></label><select id="vbBoxMode" class="vb-opt" data-title="box_mode_tip"><option value="all" data-t="box_mode_all">全部</option><option value="conf" data-t="box_mode_conf">0.5 以上</option><option value="train" class="not-lite" data-t="box_mode_train">学習に使う枠</option></select>
       <select id="vbOpenMode" class="vb-opt" data-title="open_mode_tip"><option value="play" data-t="open_mode_play">開いたら再生</option><option value="pause" data-t="open_mode_pause">先頭で止める</option><option value="crop" class="not-lite" data-t="open_mode_crop">学習枠で止める</option></select>
       <select id="vbEnhance" class="vb-opt" data-title="enhance_tip"><option value="0" data-t="enhance_0">補正なし</option><option value="1" data-t="enhance_1">補正 弱</option><option value="2" data-t="enhance_2">補正 中</option><option value="3" data-t="enhance_3">補正 強</option><option value="4" data-t="enhance_4">補正 最強</option></select>
@@ -113,6 +116,8 @@
         <button id="aeDel" class="small" data-t="ae_del" data-title="ae_del_tip">頂点を消す</button>
         <button id="aeDone" class="small primary" data-t="ae_done" data-title="ae_done_tip">終わる <kbd>Esc</kbd></button><span id="aeStatus" class="info"></span></span>
       <span id="vbPos" class="info"></span>
+      <button id="vbMore" class="small hidden" data-title="vb_more_tip">⚙</button>
+      <div id="vbPop" class="barpop up hidden"></div>
     </div>
   </section>
   <aside id="sidePane">
@@ -141,9 +146,11 @@
         <div class="box-head" data-t="note">メモ</div>
         <textarea id="noteInput" rows="2" spellcheck="false"></textarea>
       </div>
-      <div class="btn-row">
+      <div class="btn-row stick">
         <button id="btnConfirm" class="primary" data-t="confirm_next">確定して次へ <kbd>Enter</kbd></button>
         <button id="btnCopyPrev" data-t="copy_prev" data-title="copy_prev_tip">前の記録を写す <kbd>C</kbd></button>
+      </div>
+      <div class="btn-row">
         <button id="btnClear" data-t="clear_judgement">判定を消す</button>
         <button id="btnUndo" data-t="undo">取り消し <kbd>Ctrl+Z</kbd></button>
       </div>
@@ -159,6 +166,7 @@
 <script src="/static/i18n_public.js?v=__V__"></script>
 <script src="/static/i18n_stay.js?v=__V__"></script>
 <script src="/static/app.js?v=__V__"></script>
+<script src="/static/layout.js?v=__V__"></script>
 <script src="/static/avi.js?v=__V__"></script>
 <script src="/static/player.js?v=__V__"></script>
 <script src="/static/boxedit.js?v=__V__"></script>
@@ -176,6 +184,7 @@
 try {
   if (['public', 'lite', 'research'].includes(window.TN_EDITION)) { S.edition = window.TN_EDITION; document.body.dataset.edition = S.edition; }
   applyLang();
+  if (typeof layoutChanged === 'function') layoutChanged(true);      // 言語を当てたあとの幅で、上のバーを合わせる（layout.js）
 } catch (e) { console.error(e); }
 document.body.style.visibility = '';
 init();

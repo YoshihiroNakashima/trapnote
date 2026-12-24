@@ -135,7 +135,7 @@ From the second time on, open a terminal in the same folder and run `conda activ
   ```
 
 - On Windows, and on macOS if Chrome or Edge is installed, the screen opens in its own window; otherwise, and on Linux, it opens in the default browser.
-- If no window for choosing a folder appears (for example, on a computer without a desktop), paste the path of the folder into the box next to "Open project" and press Enter.
+- If no window for choosing a folder appears (for example, on a computer without a desktop), paste the path of the folder into the box next to "Open project" (under "More ▾" when the window is not wide enough) and press Enter.
 - To start another edition ([chapter 15](#15-the-three-editions)), add `--edition lite` or `--edition research` to `python app.py`.
 - The "Auto ID" window shows whether a GPU will be used: "CUDA ✓" for an NVIDIA GPU, "Apple MPS ✓" for the GPU of an Apple silicon Mac, and "CUDA ✗" when TrapNote will run on the CPU.
 - These steps do not use the `.bat` and `.command` files in the folder. The `.bat` files, which have Japanese names, are helper scripts for Japanese-language Windows. They are saved in the character encoding of Japanese Windows (Shift_JIS), so their messages can look garbled in a web browser. The `.command` files belong to the macOS package.
@@ -148,17 +148,19 @@ From the second time on, open a terminal in the same folder and run `conda activ
 
 | No. | Name | What it does |
 |---|---|---|
-| 1 | Toolbar | Buttons that start tasks. From the left: Open project, Rescan, Read Timelapse, Read CSV, Register species, Detect only, Auto ID, Agreement, Retrain, Staying time, Export data, Collect judgements |
+| 1 | Toolbar | Buttons that start tasks. From the left: Open project, Rescan, Read Timelapse, Read CSV, Register species, Detect only, Auto ID, Agreement, Retrain, Staying time, Export data, Collect judgements. Buttons that do not fit in the width of the window are under "More ▾" (the figure shows a narrow window) |
 | 2 | Background jobs, Settings, Quit | "Background jobs" shows the progress of scanning, Auto ID and other tasks. Click it to see details or to stop a job |
 | 3 | Folder tree | Click a folder to list only the videos in it. The numbers are "verified / total" |
-| 4 | Filters and sorting | Narrow down the list by station, status, species, detection result and more |
+| 4 | Filters and sorting | Narrow down the list by station, status, species, detection result and more. Click the strip "Filters and sorting" just above to fold the boxes |
 | 5 | List | One row per video. Click a row to play the video. The tag at the top right shows its status |
 | 6 | Player | Shows the video (or still image). When "Boxes" is ticked, boxes are drawn where the AI found something |
-| 7 | Playback controls | Previous and next video, frame stepping, playback speed, brightening dark videos and more |
+| 7 | Playback controls | Previous and next video, frame stepping, playback speed, brightening dark videos and more. In a low window, the controls that do not fit in one row are under the gear (⚙) at the right end |
 | 8 | AI judgement | The species suggested by the AI and its confidence (the blue box) |
-| 9 | Human judgement | Species checkboxes, fixed items such as Empty, fields such as group size, the note, and "Confirm and next". What you enter here is the record |
+| 9 | Human judgement | Species checkboxes, fixed items such as Empty, fields such as group size, the note, and "Confirm and next". What you enter here is the record. The row with "Confirm and next" stays in view at the bottom even when the panel is longer than the window |
 
 You can drag the borders between the panes (double-click a border to reset it).
+
+**On a small screen.** The screen adapts to the size of the window. The toolbar is always one row, and the left and right panes become narrower with the window. In a low window (a laptop, or Windows display scaling of 125–150%; less than 700 px of visible height), the playback controls are also one row and the filter boxes start folded. Click the strip to open them; your choice is kept. If it is still tight, use the full-screen mode of the browser (F11 on Windows, Control + Command + F on a Mac) or zoom out (Ctrl and −; Command and − on a Mac; Ctrl and 0 to return).
 
 Tags in the list:
 
@@ -366,7 +368,7 @@ To export in Camtrap DP or YOLO format, see [chapter 9](#9-exporting-in-other-fo
 
 ### 5.1 Filtering and sorting
 
-The controls above the list narrow down which videos are shown.
+The controls above the list narrow down which videos are shown (if they are not visible, click the strip "Filters and sorting" to open them; while they are folded, the strip shows the conditions in use).
 
 | Control | What it does |
 |---|---|
@@ -900,6 +902,8 @@ If you start one edition while another is running, the running one is stopped an
 | On a Mac, `conda env create` stops with "No matching distribution found for torch" | The Mac has an Intel processor. TrapNote needs an Apple silicon Mac (M1 or later), because current versions of PyTorch are not distributed for Intel Macs |
 | The list is empty | Click "Filters on n ✕" next to the count to clear the filters. Also check that a different folder is not selected in the folder tree, and that the extensions control is not limited to extensions you do not have |
 | On a Mac, no window appears after clicking "Choose…" | The window for choosing a folder may have opened behind the browser. Click the Python icon in the Dock to bring it to the front. You can also paste the path of the folder into the box and press Enter |
+| The screen is small, and the video or the list is cramped | Click the strip "Filters and sorting" to fold the filter boxes. Drag the borders to make the left and right panes narrower. The full-screen mode of the browser (F11 on Windows) and zooming out (Ctrl and −) also help (section 3) |
+| A button that was on the toolbar is missing | Buttons that do not fit in the width of the window are under "More ▾". They return to the toolbar when the window is wider |
 | Added videos do not appear in the list | Click "Rescan" |
 | The "Auto ID" window says "torch / megadetector / speciesnet are not installed" | The parts that run the AI are missing. Run the installer again |
 | The models cannot be downloaded | The first Auto ID needs an internet connection (the models come from GitHub and Kaggle). Check that your organisation's network does not block them |

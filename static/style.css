@@ -2,10 +2,26 @@
 :root { --bg:#f4f5f7; --panel:#fff; --border:#d9dbe0; --text:#222; --muted:#6b7280; --accent:#3b5bdb; --danger:#c0392b; --ok:#2e9e44; --warn:#e0a100; }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", "Hiragino Sans", sans-serif; font-size: 13px; color: var(--text); background: var(--bg); }
-body { display: grid; grid-template-rows: auto 26px 1fr; height: 100vh; overflow: hidden; }
-#topbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-height: 44px; padding: 4px 10px; background: #fff; border-bottom: 1px solid var(--border); min-width: 0; }
+body { display: grid; grid-template-rows: auto 22px 1fr; height: 100vh; overflow: hidden; }
+/* 上のバーは、いつも 1 段。幅に入りきらないボタンは、layout.js が「その他」の窓（#topMore）へ移す（確認事項 186 回目。前は折り返して、小さい画面で 2〜3 段になった） */
+#topbar { display: flex; align-items: center; flex-wrap: nowrap; gap: 6px 8px; min-height: 36px; padding: 3px 8px; background: #fff; border-bottom: 1px solid var(--border); min-width: 0; overflow: hidden; position: relative; z-index: 30; }
 .group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .group.right { margin-left: auto; }
+#topbar .group { flex-wrap: nowrap; flex: none; }
+#topbar .group:first-child, #topbar .group.right { flex: 0 1 auto; }
+#topbar button, #topbar .info { flex: none; }
+#topbar .group > button:not(.small):not(.jobs-btn) { padding: 4px 9px; }
+#topbar .jobs-btn { flex: 0 1 auto; min-width: 84px; }
+#topbar.measuring #pathInput { flex: none; width: 190px; }      /* 測るときの幅（layout.js の fitTopbar）。ふだんは、空いた幅に合わせて伸び縮みする */
+#topbar.measuring .jobs-btn { flex: none; width: 170px; }
+#btnMore.open { background: #eef2ff; border-color: #3b5bdb; color: #2a44b0; }
+/* バーに入りきらない部品を入れる窓（上のバーの「その他」、再生のバーの歯車）。場所は layout.js が決める */
+.barpop { position: fixed; z-index: 45; display: flex; flex-direction: column; align-items: stretch; gap: 4px; min-width: 190px; max-width: min(360px, 92vw); overflow: auto; padding: 6px; background: #fff; border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
+.barpop > button { text-align: left; }
+.barpop #pathInput { flex: none; width: 300px; max-width: 100%; }
+.barpop #verInfo { padding: 2px 4px; }
+.barpop .vb-opt, .barpop .vb-grp { font-size: 12.5px; padding: 1px 2px; }
+.barpop select.vb-opt { padding: 3px 4px; }
 button { font: inherit; padding: 5px 10px; border: 1px solid var(--border); background: #fff; border-radius: 4px; cursor: pointer; white-space: nowrap; }
 button:hover { background: #f0f2f5; }
 button:disabled { opacity: .5; cursor: default; }
@@ -18,17 +34,19 @@ button.running { background: #fff3cd; border-color: #e0a100; }
 button.right { margin-left: auto; }
 kbd { font: 11px Consolas, monospace; background: #eef; border: 1px solid #ccd; border-radius: 3px; padding: 0 4px; margin-left: 4px; color: #445; }
 button.primary kbd { background: rgba(255,255,255,.2); border-color: rgba(255,255,255,.4); color: #fff; }
-#pathInput { width: 330px; max-width: 30vw; min-width: 120px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 4px; font: inherit; }
+#pathInput { flex: 0 1 330px; width: 330px; min-width: 100px; max-width: 330px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 4px; font: inherit; }
 #targetBar { display: flex; align-items: center; gap: 16px; padding: 0 12px; background: #eef0f4; border-bottom: 1px solid var(--border); color: var(--muted); white-space: nowrap; overflow: hidden; font-size: 12px; }
-:root { --left-w: 300px; --right-w: 400px; --tree-h: 36vh; }
-main { display: grid; grid-template-columns: var(--left-w) minmax(0, 1fr) var(--right-w); min-height: 0; position: relative; }
+/* 左右の欄の幅: 既定は窓の幅から決める（1366 px 以上では、これまでと同じ 300 と 400。それより狭い窓では細くなる）。境界をドラッグした幅は、そのまま使う。
+   どちらの場合も、真ん中（動画）が窓の幅の 4 分の 1 より狭くならないように、上限を付ける（--lw、--rw） */
+:root { --left-w: clamp(200px, 22vw, 300px); --right-w: clamp(290px, 30vw, 400px); --tree-h: 36vh; }
+main { --lw: min(var(--left-w), 34vw); --rw: min(var(--right-w), 41vw); display: grid; grid-template-columns: var(--lw) minmax(0, 1fr) var(--rw); min-height: 0; position: relative; }
 /* 境界のドラッグで左右の幅・木の高さを変える（localStorage に残す） */
 .splitter { position: absolute; z-index: 5; background: transparent; }
 .splitter.v { top: 0; bottom: 0; width: 7px; cursor: col-resize; }
 .splitter.h { left: 0; right: 0; height: 7px; cursor: row-resize; }
 .splitter:hover, .splitter.on { background: rgba(59,91,219,.18); }
-#splitLeft { left: calc(var(--left-w) - 3px); }
-#splitRight { right: calc(var(--right-w) - 3px); }
+#splitLeft { left: calc(var(--lw) - 3px); }
+#splitRight { right: calc(var(--rw) - 3px); }
 #listPane { position: relative; }
 /* フォルダの木の下の境界: 木のすぐ下に置く（木の高さは中身で決まり、--tree-h は上限）。以前は上から --tree-h の所に絶対位置で置いていたので、フォルダが少なくて木が低いときに、
    一覧の途中に見えない帯（7px）が重なり、そこを押しても行を選べなかった（確認事項 175 回目） */
@@ -68,6 +86,13 @@ li.item .star { color: #e0a100; margin-right: 2px; }
 .list-tools { display: flex; gap: 4px; align-items: center; padding: 6px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 .list-tools select, .list-tools input { font: inherit; font-size: 12px; padding: 3px 4px; max-width: 100%; min-width: 0; border: 1px solid var(--border); border-radius: 4px; background: #fff; }
 .list-tools select { max-width: 140px; }
+/* 絞り込みと並べ方の欄を畳む帯（layout.js）。畳んでいる間は、付けている条件を帯に出す */
+#filtBar { display: flex; align-items: center; gap: 4px; flex: none; width: 100%; padding: 2px 8px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: #f3f4f7; color: var(--muted); font-size: 12px; text-align: left; white-space: nowrap; overflow: hidden; }
+#filtBar:hover { background: #e9ebf0; }
+#filtBar.active { color: #2a44b0; font-weight: 600; }
+#filtArrow { flex: none; width: 10px; font-size: 10px; }
+#filtSum { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
+.list-tools.folded { display: none; }
 #fText { width: 120px; }
 .counts { padding: 4px 8px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--border); line-height: 1.7; }
 .counts .cnt { display: inline-block; padding: 0 6px; border-radius: 10px; background: #eee; margin-right: 2px; }
@@ -105,6 +130,8 @@ li.item .tc { color: var(--accent); }
 #stayBand { position: absolute; left: 0; right: 0; bottom: -5px; width: 100%; height: 4px; pointer-events: none; }      /* 進み具合の棒の下: 手動計測の通過の区間（stay.js） */
 #vbInfo { min-width: 0; font-variant-numeric: tabular-nums; }
 .vb-opt { font-size: 12px; white-space: nowrap; display: inline-flex; align-items: center; gap: 2px; }
+.vb-grp { display: inline-flex; align-items: center; gap: 6px; }
+#vbMore.open { background: #eef2ff; border-color: #3b5bdb; color: #2a44b0; }
 button.spd { padding: 3px 7px; }
 button.spd.active { background: var(--accent); color: #fff; border-color: var(--accent); }
 
@@ -145,6 +172,25 @@ table.rep button { padding: 0 6px; font-size: 11px; }
 #noteInput { resize: vertical; }
 .btn-row { display: flex; gap: 6px; flex-wrap: wrap; }
 .btn-row button { flex: 1; }
+/* 「確定して次へ」の段は、右の欄を下まで送らなくても、いつも見えるところに留める（欄の中身が窓より長いとき。確認事項 186 回目） */
+.btn-row.stick { position: sticky; bottom: 0; z-index: 3; margin: 0 -8px; padding: 6px 8px 8px; background: #fff; border-top: 1px solid #e4e6ea; }
+.btn-row.stick { flex-wrap: nowrap; }
+.btn-row.stick button { min-width: 0; padding-left: 6px; padding-right: 6px; overflow: hidden; text-overflow: ellipsis; }
+.btn-row.stick + .btn-row { margin-bottom: 6px; }
+
+/* ---- 背の低い窓（layout.js が body に short を付ける。表示できる高さが 700 px 未満） ---- */
+body.short #videoBar { padding: 4px 8px; }
+/* 歯車の窓を使っている間は、再生のバーを折り返さない（時刻の桁が増えても 1 段のまま。進み具合の棒が縮む）。枠や有効範囲を編集している間は、その道具が入るように折り返す */
+#videoBar.fold { flex-wrap: nowrap; }
+#videoBar.fold:has(#boxTools:not(.hidden), #areaTools:not(.hidden)) { flex-wrap: wrap; }
+#videoBar.fold > button, #videoBar.fold > .vb-grp, #videoBar.fold > .vb-opt, #videoBar.fold > #vbInfo, #videoBar.fold > #vbPos { flex: none; }
+#videoBar.fold #vbSliderWrap { min-width: 60px; }
+#videoBar.fold #boxTools, #videoBar.fold #areaTools { order: 9; flex: 1 1 100%; flex-wrap: wrap; row-gap: 4px; white-space: normal; }      /* 編集の道具は、2 段目にまとめる */
+body.short #vbInfo { min-width: 92px; text-align: right; }
+body.short .counts .cnt { font-size: 11px; padding: 0 5px; }
+body.short #folderTree { max-height: min(var(--tree-h), 30vh); }
+body.short .counts { padding: 2px 8px; line-height: 1.55; }
+body.short #itemMeta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #keysHelp { font-size: 12px; margin-top: auto; }
 #keysHelp summary { cursor: pointer; color: var(--muted); }
 #keysBody { line-height: 1.6; }
@@ -165,6 +211,8 @@ table.rep button { padding: 0 6px; font-size: 11px; }
 #modal h3 { margin: 0 0 10px; font-size: 15px; }
 #modal h4 { margin: 12px 0 4px; font-size: 13px; }
 .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+/* 窓のいちばん下のボタンの段（キャンセル、保存、実行など）は、中身が窓より長くても、いつも見えるところに留める（小さい画面では、下まで送らないと押せなかった。確認事項 186 回目） */
+#modalBody > .modal-actions:last-child, #modalBody > div:only-child > .modal-actions:last-child { position: sticky; bottom: -16px; z-index: 2; margin: 14px -18px -16px; padding: 10px 18px 14px; background: #fff; border-top: 1px solid var(--border); }
 .form-row { display: grid; grid-template-columns: 170px 1fr auto; gap: 8px; align-items: center; margin: 6px 0; }
 .form-row input[type=text], .form-row input[type=number], .form-row select, #modal textarea { font: inherit; padding: 4px 6px; border: 1px solid var(--border); border-radius: 4px; width: 100%; }
 .form-row label.inline { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }

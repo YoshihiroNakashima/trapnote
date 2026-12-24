@@ -146,6 +146,7 @@ function renderTarget() {
   $('#btnCross').classList.toggle('hidden', !cross);
   ['#btnTimelapse', '#btnImport'].forEach(sel => $(sel).classList.toggle('hidden', cross));
   $('#btnArchive').classList.toggle('hidden', cross || !SHOW_ARCHIVE);
+  if (typeof layoutChanged === 'function') layoutChanged();       // 出すボタンが変わったら、上のバーを合わせ直す（layout.js）
 }
 
 // ---------- 絞り込み ----------
@@ -294,6 +295,7 @@ function renderCounts() {
   ['fStation', 'fSeason', 'fBatch', 'fStatus', 'fAssignee', 'fDet'].forEach(id => { const el = $('#' + id); if (el) el.classList.toggle('active', !!el.value); });
   $('#fSpecies').classList.toggle('active', !!S.filter.species);
   $('#fText').classList.toggle('active', !!S.filter.text);
+  if (typeof renderFiltBar === 'function') renderFiltBar();       // 畳んだ帯に、付けている条件を出す（layout.js）
 }
 // 種の絞り込み: 印を付ける窓。何も付けなければ全部。「動物なし」「種あり」は単独。2 種以上に印を付けたら「全部含む」（2 種が同時に映った動画）か「いずれか」
 // S.filter.species: '' / 'none' / 'any' / 'deer' / 'deer+boar'（全部含む）/ 'deer,boar'（いずれか）
@@ -379,6 +381,7 @@ async function openExtFilter() {
     <div class="msel-mode"><button type="button" class="small" data-pick="all">${esc(t('ext_pick_all'))}</button>${kinds.size > 1 ? `<button type="button" class="small" data-pick="video">${esc(t('ext_pick_video'))}</button><button type="button" class="small" data-pick="image">${esc(t('ext_pick_image'))}</button>` : ''}</div>
     <div class="msel-grid ext-grid">${rows.map(r => `<label class="chk"><input type="checkbox" data-ext="${esc(r.ext)}" data-kind="${esc(r.kind)}" ${!cur.length || cur.includes(r.ext) ? 'checked' : ''}> <b>${esc(r.ext.toUpperCase())}</b> <span class="info">${esc(kindName(r.kind))} ${r.n}</span></label>`).join('') || `<span class="info">${esc(t('empty_none'))}</span>`}</div>
     <div class="info ext-help">${esc(t('ext_help'))}</div>`;
+  if (typeof fitMsel === 'function') fitMsel(pop);
   const boxes = () => [...pop.querySelectorAll('input[data-ext]')];
   const apply = () => { const on = boxes().filter(c => c.checked).map(c => c.dataset.ext); setExtFilter(on.length === boxes().length ? [] : on); };
   boxes().forEach(c => { c.onchange = () => {
@@ -755,6 +758,7 @@ function renderItemHead(d) {
   const dt = d.datetime ? `${d.datetime}${d.datetime_source === 'mtime' ? ' (mtime)' : ''}${d.datetime_corrected ? ` → ${d.datetime_corrected} (${t('corrected')} ${fmtOffset(d.time_offset_sec)})` : ''}` : '';
   const meta = [d.station, d.season, dt, d.kind === 'video' ? `${fmtDur(d.duration)} · ${d.width || '?'}×${d.height || '?'} · ${d.fps ? d.fps.toFixed(1) + ' fps' : ''}` : `${d.width || '?'}×${d.height || '?'}`, d.rel_path];
   $('#itemMeta').textContent = meta.filter(Boolean).join(' · ');
+  $('#itemMeta').title = $('#itemMeta').textContent;             // 背の低い窓では 1 行に切り詰めるので、全文を出せるように
   $('#judgePanel').classList.remove('hidden');
   renderFav(d);
   renderDetInfo(d);
@@ -895,13 +899,13 @@ function wireSplitters() {
     el.addEventListener('mousedown', e => {
       e.preventDefault(); el.classList.add('on'); document.body.classList.add('resizing'); document.body.classList.toggle('rows', rows);
       const move = ev => onMove(ev);
-      const up = () => { el.classList.remove('on'); document.body.classList.remove('resizing', 'rows'); document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); if (typeof renderWindow === 'function') renderWindow(true); };
+      const up = () => { el.classList.remove('on'); document.body.classList.remove('resizing', 'rows'); document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); if (typeof renderWindow === 'function') renderWindow(true); if (typeof fitVideoBar === 'function') fitVideoBar(); };
       document.addEventListener('mousemove', move); document.addEventListener('mouseup', up);
     });
-    el.addEventListener('dblclick', () => { onMove(null); if (typeof renderWindow === 'function') renderWindow(true); });     // ダブルクリックで既定に戻す
+    el.addEventListener('dblclick', () => { onMove(null); if (typeof renderWindow === 'function') renderWindow(true); if (typeof fitVideoBar === 'function') fitVideoBar(); });     // ダブルクリックで既定に戻す
   };
-  drag($('#splitLeft'), false, ev => { const w = ev ? Math.max(200, Math.min(ev.clientX, window.innerWidth - 500)) : 300; root.style.setProperty('--left-w', w + 'px'); save({ left: ev ? w : 0 }); });
-  drag($('#splitRight'), false, ev => { const w = ev ? Math.max(240, Math.min(window.innerWidth - ev.clientX, window.innerWidth - 500)) : 400; root.style.setProperty('--right-w', w + 'px'); save({ right: ev ? w : 0 }); });
+  drag($('#splitLeft'), false, ev => { if (!ev) { root.style.removeProperty('--left-w'); save({ left: 0 }); return; } const w = Math.max(200, Math.min(ev.clientX, window.innerWidth - 500)); root.style.setProperty('--left-w', w + 'px'); save({ left: w }); });      // 既定の幅は style.css（窓の幅から決まる）
+  drag($('#splitRight'), false, ev => { if (!ev) { root.style.removeProperty('--right-w'); save({ right: 0 }); return; } const w = Math.max(240, Math.min(window.innerWidth - ev.clientX, window.innerWidth - 500)); root.style.setProperty('--right-w', w + 'px'); save({ right: w }); });
   drag($('#splitTree'), true, ev => { const top = $('#listPane').getBoundingClientRect().top; const h = ev ? Math.max(40, Math.min(ev.clientY - top, window.innerHeight * 0.7)) : null; root.style.setProperty('--tree-h', h ? h + 'px' : '36vh'); save({ tree: h || 0 }); });
 }
 
@@ -923,7 +927,7 @@ function wire() {
   $('#btnMerge').onclick = () => S.project && mergeDialog();
   $('#btnSettings').onclick = () => settingsDialog();
   $('#jobInfo').onclick = () => jobsDialog();
-  $('#btnLang').onclick = async () => { const lang = LANG === 'ja' ? 'en' : 'ja'; S.settings = await api('/api/settings', { language: lang }); LANG = lang; applyLang(); renderFilters(); renderWindow(true); renderCounts(); renderTree(); if (S.cur) { renderItemHead(S.cur); renderSpeciesPanel(); renderFieldsPanel(); } renderTarget(); if (typeof renderStay === 'function') { renderStay(); stayConfirmLabel(); if (AE.on) aeButtons(); } };
+  $('#btnLang').onclick = async () => { const lang = LANG === 'ja' ? 'en' : 'ja'; S.settings = await api('/api/settings', { language: lang }); LANG = lang; applyLang(); renderFilters(); renderWindow(true); renderCounts(); renderTree(); if (S.cur) { renderItemHead(S.cur); renderSpeciesPanel(); renderFieldsPanel(); } renderTarget(); if (typeof layoutChanged === 'function') layoutChanged(true); if (typeof renderStay === 'function') { renderStay(); stayConfirmLabel(); if (AE.on) aeButtons(); } };
   $('#btnQuit').onclick = quitApp;
   ['fSeason', 'fBatch', 'fStatus', 'fAssignee'].forEach(id => {
     $('#' + id).addEventListener('change', () => { S.filter[id.slice(1).toLowerCase()] = $('#' + id).value; saveUi(); reloadList(); });
@@ -932,7 +936,7 @@ function wire() {
   // 絞り込みの品書き（種、表示する拡張子）: ボタンで開け閉め。外を押すか Esc で閉じる。片方を開けたら、もう片方は閉じる
   const pops = ['#fSpeciesPop', '#fExtPop'];
   const closePops = except => pops.forEach(sel => { if (sel !== except) $(sel).classList.add('hidden'); });
-  $('#fSpecies').onclick = e => { e.stopPropagation(); closePops('#fSpeciesPop'); $('#fSpeciesPop').classList.toggle('hidden'); };
+  $('#fSpecies').onclick = e => { e.stopPropagation(); closePops('#fSpeciesPop'); $('#fSpeciesPop').classList.toggle('hidden'); if (typeof fitMsel === 'function') fitMsel($('#fSpeciesPop')); };
   $('#fExt').onclick = e => { e.stopPropagation(); closePops('#fExtPop'); if ($('#fExtPop').classList.contains('hidden')) { if (S.project) openExtFilter(); } else $('#fExtPop').classList.add('hidden'); };
   pops.forEach(sel => { $(sel).onclick = e => e.stopPropagation(); });
   document.addEventListener('click', () => closePops());
