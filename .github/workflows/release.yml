@@ -137,7 +137,9 @@ jobs:
   mac:
     name: macOS package
     needs: source
-    runs-on: macos-latest
+    # 配布ファイルは、台本と文書を入れた zip で、どの OS で作っても中身は同じ（中身の照合用の値 contents-sha256 で確かめられる）。
+    # GitHub の Mac の計算機は、混んでいて割り当てられないことがあるので、Linux で作る（2026年12月24日。macos-latest の仕事が、3 回続けて取り消された）
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
